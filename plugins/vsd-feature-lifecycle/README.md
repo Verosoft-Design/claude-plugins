@@ -35,7 +35,7 @@ It works the same way for a person in Claude Code or Cursor and for an agent dri
 
 The issue's assignee owns the work's decisions, also on their own work. When nobody is assigned, the team lead approves: Alexis Turgeon (`@alexisturgeon`, the product owner) for Verovia, Stéphane Levert (`@stephane.levert`) for every other team. The team lead or Alexis (`@alexisturgeon`) can approve any gate, but G4 and G6 go to Stéphane on every team but Verovia, and to Alexis on Verovia; Alexis can approve them anywhere. Anyone else's session posts a comment on the Linear issue and waits. On the agent server, people assign (delegate) an issue to the Linear agent or @-mention it to start work, and reply in its thread to continue; an approval there counts by the reply's author.
 
-`lifecycle-release` (`/vsd-feature-lifecycle:lifecycle-release <tag|mobi> <version>`) gathers the unreleased release-notes entries into a version's notes for Hub.
+`lifecycle-release` (`/vsd-feature-lifecycle:lifecycle-release <tag|mobi> <version>`) cuts a version's release notes and stops for G6. For Mobi it runs mobi's `bun run release:mobi` step on a release branch and opens the `chore(release): mobi <version>` PR; for TAG it gathers tag-bc's unreleased entries into notes to paste into Hub.
 
 ## Studio mode
 
