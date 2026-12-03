@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3 — 2026-12-03
+
+- **`lifecycle-release mobi` runs mobi's own release step** (mobi #2662, `docs/release-notes/MOBI-RELEASES.md`): `bun run release:mobi <version> --date <date>` on a `release/mobi-<version>` branch from `main`, the customer-name check on the printed notes and the two files with the highlight's full text, then the `chore(release): mobi <version>` PR with the notes in its body. G6: Stéphane approves that PR, and it never merges before; edits go through `bun run release:mobi --rebuild <version>`. Mobi no longer moves entries with `--apply` or pastes notes into Hub: Mobi's new-version window reads the JSON and the manual page is generated. After the production merge into `mobi`, tag `mobi-v<version>`, and publish to the help site once mobi #2650 ships it. `tag` keeps the Python path.
+- **`release_notes.py`:** `gather` is for `tag` only; `--product mobi`, `trax` or `verovia` points to mobi's `bun run release:*` step. `validate` skips entries under `docs/release-notes/mobi/` and `trax-verovia/`, which mobi's steps released, `gather` never reads them, and `--apply` refuses a version that names another folder. Mobi's fields (`image-mobi`, `text-mobi`) are left to mobi's `bun run test:shared packages/ai/src/lib/release-notes`, which the docs step now runs for entries naming `mobi` too.
+- **Evals:** new `mobi-release-runs-release-step`.
+
 ## 0.5.2 — 2026-11-24
 
 - **Trax and Verovia changes need a release note:** in mobi, a PR that changes what people see in Trax (`apps/trax`), Verovia (`apps/verovia`) or shared `packages/ai` adds `docs/release-notes/unreleased/<ISSUE-ID>.md`, like Mobi's. The docs step still said they kept a release-please changelog, which has been wrong since VERO-771 (mobi #2095), so mobi #2229, #2240 and #2239 merged without one. The release bot (Stephane) found it; VERO-1009's spec noted it as D11.

@@ -105,6 +105,26 @@ class ValidateTest(unittest.TestCase):
         problems = self.problems(issue="TAG-12", body="")
         self.assertTrue(any("empty" in p for p in problems), problems)
 
+    def test_leaves_mobi_fields_to_mobi(self):
+        extra = ("title: Crews on work orders\nimage-mobi: TAG-12.webp\n"
+                 "image-mobi-dark: TAG-12-dark.webp\ntext-mobi: Only true in Mobi.\n")
+        self.assertEqual(self.problems(issue="TAG-12", product="mobi", type_="feature",
+                                       body=HIGHLIGHT, extra=extra), [])
+
+    def test_validate_skips_entries_mobi_already_released(self):
+        for folder in ("mobi", "trax-verovia"):
+            released = self.dir / "docs" / "release-notes" / folder / "14.1.1130"
+            old = write_entry(released, "TAG-7", type_="improvement")
+            result = run_script("validate", str(old))
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("skipped", result.stderr)
+
+    def test_validate_still_checks_a_tag_version_folder(self):
+        released = self.dir / "docs" / "release-notes" / "13.6"
+        old = write_entry(released, "TAG-7", type_="improvement")
+        self.assertEqual(run_script("validate", str(old)).returncode, 1)
+
     def test_validate_cli_exit_codes(self):
         good = write_entry(self.dir, "TAG-1")
         bad = write_entry(self.dir, "TAG-2", product="hub")
@@ -183,9 +203,9 @@ class GatherTest(unittest.TestCase):
         self.assertFalse((self.root / "13.6").exists())
 
     def test_gather_blocks_on_an_entry_with_an_unknown_product(self):
-        write_entry(self.unreleased, "TAG-1", product="mobi")
-        write_entry(self.unreleased, "TAG-2", product="Mobi")
-        result = run_script("gather", "--dir", str(self.root), "--product", "mobi",
+        write_entry(self.unreleased, "TAG-1", product="tag")
+        write_entry(self.unreleased, "TAG-2", product="Tag")
+        result = run_script("gather", "--dir", str(self.root), "--product", "tag",
                             "--version", "1.0", "--apply")
         self.assertEqual(result.returncode, 1)
         self.assertIn("TAG-2.md", result.stderr)
@@ -198,27 +218,59 @@ class GatherTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("TAG-2.md", result.stderr)
 
-    def test_gather_takes_entries_that_also_name_mobi(self):
-        write_entry(self.unreleased, "VERO-1", product="mobi, trax, verovia", body="Shared body.")
-        write_entry(self.unreleased, "VERO-2", product="trax, verovia", body="Trax body.")
-        result = run_script("gather", "--dir", str(self.root), "--product", "mobi",
+    def test_gather_takes_entries_that_also_name_tag(self):
+        write_entry(self.unreleased, "TAG-1", product="tag, mobi", body="Shared body.")
+        write_entry(self.unreleased, "TAG-2", product="mobi", body="Mobi body.")
+        result = run_script("gather", "--dir", str(self.root), "--product", "tag",
                             "--version", "1.0", "--apply")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Shared body.", result.stdout)
-        self.assertNotIn("Trax body.", result.stdout)
-        self.assertTrue((self.root / "1.0" / "VERO-1.md").exists())
-        self.assertTrue((self.unreleased / "VERO-2.md").exists())
+        self.assertNotIn("Mobi body.", result.stdout)
+        self.assertTrue((self.root / "1.0" / "TAG-1.md").exists())
+        self.assertTrue((self.unreleased / "TAG-2.md").exists())
 
-    def test_gather_is_not_blocked_by_a_trax_only_entry(self):
-        write_entry(self.unreleased, "TAG-1", product="mobi", body="Mobi body.")
-        write_entry(self.unreleased, "VERO-2", product="trax", body="One. Two. Three. Four.")
-        result = run_script("gather", "--dir", str(self.root), "--product", "mobi", "--version", "1.0")
+    def test_gather_is_not_blocked_by_a_mobi_or_trax_entry(self):
+        write_entry(self.unreleased, "TAG-1", product="tag", body="Tag body.")
+        write_entry(self.unreleased, "TAG-2", product="mobi", body="One. Two. Three. Four.")
+        write_entry(self.unreleased, "VERO-3", product="trax", body="One. Two. Three. Four.")
+        result = run_script("gather", "--dir", str(self.root), "--product", "tag", "--version", "1.0")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Mobi body.", result.stdout)
+        self.assertIn("Tag body.", result.stdout)
 
     def test_gather_refuses_trax_and_verovia(self):
         result = run_script("gather", "--dir", str(self.root), "--product", "trax", "--version", "1.0")
         self.assertEqual(result.returncode, 2)
+        self.assertIn("bun run release:trax-verovia", result.stderr)
+
+    def test_gather_points_mobi_to_its_release_step(self):
+        write_entry(self.unreleased, "TAG-1", product="mobi")
+        result = run_script("gather", "--dir", str(self.root), "--product", "mobi",
+                            "--version", "14.1.1299", "--apply")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("bun run release:mobi", result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertTrue((self.unreleased / "TAG-1.md").exists())
+        self.assertFalse((self.root / "14.1.1299").exists())
+
+    def test_gather_never_reads_what_mobi_released(self):
+        write_entry(self.unreleased, "TAG-1", product="tag", body="Tag body.")
+        old = write_entry(self.root / "mobi" / "14.1.1130", "TAG-2", product="tag", type_="improvement")
+        trax = write_entry(self.root / "trax-verovia" / "1.49.0", "VERO-3", product="tag", body="")
+        result = run_script("gather", "--dir", str(self.root), "--product", "tag",
+                            "--version", "1.0", "--apply")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("TAG-2", result.stdout + result.stderr)
+        self.assertTrue(old.exists())
+        self.assertTrue(trax.exists())
+        self.assertEqual(sorted(p.name for p in (self.root / "1.0").iterdir()), ["TAG-1.md"])
+
+    def test_gather_refuses_a_version_that_names_another_folder(self):
+        write_entry(self.unreleased, "TAG-1", product="tag")
+        for version in ("mobi", "trax-verovia", "unreleased", "../1.0", "1.0/x"):
+            result = run_script("gather", "--dir", str(self.root), "--product", "tag",
+                                "--version", version, "--apply")
+            self.assertEqual(result.returncode, 2, version)
+            self.assertTrue((self.unreleased / "TAG-1.md").exists(), version)
 
     def test_gather_ignores_the_folder_readme(self):
         self.unreleased.mkdir(parents=True)
@@ -238,9 +290,9 @@ class GatherTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
     def test_gather_no_entries(self):
-        result = run_script("gather", "--dir", str(self.root), "--product", "mobi", "--version", "1.0")
+        result = run_script("gather", "--dir", str(self.root), "--product", "tag", "--version", "1.0")
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout.strip(), "No unreleased entries for mobi.")
+        self.assertEqual(result.stdout.strip(), "No unreleased entries for tag.")
 
 
 if __name__ == "__main__":
