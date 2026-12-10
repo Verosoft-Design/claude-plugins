@@ -32,8 +32,14 @@ breaks a build or the metadata reader before you ever reach Visual Studio:
   XPP016 warning  Chain of Command wrapper (calls `next`) with a default parameter value
   XPP017 error    X++ reserved word used as a variable or parameter name (count, index, next, order, ...)
   XPP018 warning  select statement with `order by` after `where`
+  XPP019 error    refers to an object whose name starts with a denied prefix (default EntAsset:
+                  Microsoft's Asset Management); set denyPrefixes in .fno-xpp.json
+  XPP020 error    public data entity whose PublicEntityName or PublicCollectionName isn't in the
+                  API contract (only when a contract is configured; see fno_config.py)
+  XPP021 warning  OData action (SysODataActionAttribute) whose name isn't in the API contract
 
 FNO_XPP_LINT=0 disables the hook. FNO_XPP_PREFIX overrides the inferred object prefix.
+FNO_XPP_DENY_PREFIXES and FNO_XPP_CONTRACT override .fno-xpp.json (see scripts/fno_config.py).
 """
 
 from __future__ import annotations
@@ -46,6 +52,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fno_config  # noqa: E402
 import fno_model  # noqa: E402
 
 FACTS = json.loads((Path(__file__).resolve().parent / "xpp_xml_facts.json").read_text(encoding="utf-8"))
@@ -73,6 +80,8 @@ XPP_KEYWORDS = sorted(
 )
 
 CDATA_RE = re.compile(r"<!\[CDATA\[.*?\]\]>", re.DOTALL)
+XML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+ODATA_ACTION_RE = re.compile(r"\bSysODataActionAttribute\s*\(\s*([\"'])(.+?)\1", re.IGNORECASE)
 BAD_CDATA_RE = re.compile(r"<!\[CDATA(?!\[)")
 PROP_RE = re.compile(r"<([A-Za-z][A-Za-z0-9]*)(?:\s+xmlns=\"[^\"]*\")?>(true|false|True|False|Yes|No)</\1>")
 CONTROL_RE = re.compile(r'i:type="(AxForm[A-Za-z0-9]*Control)"')
@@ -137,6 +146,12 @@ def blank_xpp_comments(src: str) -> str:
     return "".join(out)
 
 
+def blank_comments(raw: str) -> str:
+    """Blank XML comments and the X++ comments inside CDATA sections; keep line numbers."""
+    raw = XML_COMMENT_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw)
+    return CDATA_RE.sub(lambda m: "<![CDATA[" + blank_xpp_comments(m.group(0)[9:-3]) + "]]>", raw)
+
+
 def line_at(raw: str, pos: int) -> int:
     return raw.count("\n", 0, pos) + 1
 
@@ -176,6 +191,7 @@ class Linter:
         meta = blank_cdata(raw)
 
         microsoft = self.check_outside_model(model_folder)
+        settings = fno_config.load(self.path, self.project_dir)
         self.check_root(root, raw, ax_type, name)
         self.check_property_styles(meta)
         if ax_type in ("AxForm", "AxFormExtension"):
@@ -190,6 +206,11 @@ class Linter:
         if not microsoft:
             self.check_registration(model_folder, ax_type, name)
             self.check_prefix(root, raw, model_folder, ax_type, name)
+            for err in settings.errors:
+                self.add(1, "XPP019", "warning", f"settings ignored: {err}")
+            self.check_denied(raw, settings)
+            if ax_type == "AxDataEntityView":
+                self.check_contract(root, raw, settings)
         return self.findings
 
     # -- structure ---------------------------------------------------------------------------
@@ -315,6 +336,60 @@ class Linter:
                         self.add(base + src.count("\n", 0, m.start()), "XPP018", "warning",
                                  "`order by`/`group by` must come before `where` in an X++ select ('join' expected)")
                         break
+
+    # -- repository settings: deny-list and API contract ---------------------------------------
+
+    def check_denied(self, raw: str, settings: "fno_config.Config") -> None:
+        """XPP019. Names (objects, extensions, references, label IDs) that start with a denied prefix."""
+        if not settings.deny_prefixes:
+            return
+        pattern = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(map(re.escape, settings.deny_prefixes)) + r")[A-Za-z0-9_]*")
+        text = blank_comments(raw)
+        first: dict[str, int] = {}
+        for m in pattern.finditer(text):
+            first.setdefault(m.group(0), m.start())
+        if not first:
+            return
+        names = sorted(first, key=first.get)
+        shown = ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+        self.add(line_at(text, first[names[0]]), "XPP019", "error",
+                 f"uses objects this repository doesn't allow: {shown} (prefixes "
+                 f"{', '.join(settings.deny_prefixes)}, from {settings.deny_origin}). Build your own objects "
+                 "instead of extending or referencing these; change denyPrefixes in .fno-xpp.json only "
+                 "if the decision changed")
+
+    def check_contract(self, root: ET.Element, raw: str, settings: "fno_config.Config") -> None:
+        """XPP020/XPP021. A public data entity's names and OData actions must be in the API contract."""
+        if settings.contract_path is None:
+            return
+        public = child(root, "IsPublic")
+        if public is None or (public.text or "").strip() != "Yes":
+            return
+        try:
+            contract = fno_config.load_contract(settings.contract_path)
+        except fno_config.ContractError as exc:
+            self.add(1, "XPP020", "warning", f"the API contract can't be checked: {exc}")
+            return
+        cname = settings.contract_path.name
+        for prop, known, kind in (("PublicEntityName", contract.entity_types, "entity type"),
+                                  ("PublicCollectionName", contract.entity_sets, "entity set")):
+            el = child(root, prop)
+            value = (el.text or "").strip() if el is not None else ""
+            if value in known:
+                continue
+            near = sorted(n for n in known if n.lower() == value.lower())
+            hint = (f"; it differs only in case from '{near[0]}'" if near
+                    else ". Use the reference API's name, or add it to the contract first if the API is meant to grow")
+            self.add(line_of(raw, f"<{prop}>"), "XPP020", "error",
+                     f"{prop} '{value}' is not an {kind} in the API contract {cname}{hint}")
+        code = blank_comments(raw)
+        for m in ODATA_ACTION_RE.finditer(code):
+            action = m.group(2)
+            if action not in contract.actions:
+                near = sorted(n for n in contract.actions if n.lower() == action.lower())
+                hint = f"; it differs only in case from '{near[0]}'" if near else ""
+                self.add(line_at(code, m.start()), "XPP021", "warning",
+                         f"OData action '{action}' is not an action in the API contract {cname}{hint}")
 
     # -- model boundaries --------------------------------------------------------------------
 
