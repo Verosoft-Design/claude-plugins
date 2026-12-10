@@ -68,7 +68,8 @@ public final class TAGWorkOrderService
 
 - Every operation carries `SysEntryPointAttribute`; it defines authorization for the operation. [AX 2012 services] [Attributes]
 - Don't name operations `create`, `find`, `update` or `delete`: AX 2012 reserved them for document services, and document services no longer exist in F&O. Pick verbs from the contract. [AX 2012 services] [Endpoints]
-- Errors: throw with a label (`throw error("@TAGLabels:...")`). Learn doesn't document the status code or body a JSON caller gets back: let the contract tests record both before a client depends on them.
+- Errors: Learn doesn't document the status code or body a JSON caller gets back. Measured on 10.0.46: errors raised before the operation runs (a missing parameter, a bad token) come back as HTTP 400/401 with `{"Message", "ExceptionType", "ActivityId"}`. When the client expects errors inside a 200 reply (a ported BC SOAP operation returns its error text in `return_value`), catch inside the operation and answer 200 with the message, as the BC codeunit did. Otherwise throw with a label (`throw error("@TAGLabels:...")`), and let the contract tests record what the client sees.
+- **Company:** the operation runs in the **caller's default company**, and the URL can't change it: `?cmp=` and `?company=` are ignored (measured on 10.0.46). If the operation is company-specific, take the company as a parameter (a `dataAreaId`, case-insensitive) and run the work inside `changecompany(company) { … }`. Answer an unknown company like the reference API does (for example "Company zz9 doesn't exist." in the error field).
 
 ## 4. Security
 
@@ -81,7 +82,13 @@ Service operations are **entry points**, like menu items. Put the operations in 
 | JSON | `https://<environment>/api/services/<ServiceGroupName>/<ServiceName>/<OperationName>` |
 | SOAP | `https://<environment>/soap/services/<ServiceGroupName>?wsdl` |
 
-Call JSON operations with `POST` and a JSON body. Learn shows the URL but not the body's shape; Microsoft's samples live in the *Dynamics AX Integration* GitHub repository the page links. **Confirm the request body (one property per operation parameter, named like the parameter) on a deployed service before porting a client**, and record it in the contract tests. [Custom services]
+Call JSON operations with `POST` and a JSON body. Learn shows the URL but not the body's shape; Microsoft's samples live in the *Dynamics AX Integration* GitHub repository the page links. [Custom services]
+
+**Measured on 10.0.46** (2026-12-10, a ported BC SOAP operation, 0.45–1 s a call):
+- **Body:** one JSON member per X++ parameter, named like the parameter: `{"jsonText": "{\"Item_No\":\"1000\"}", "company": "usmf"}`. **Every parameter is required**: leaving one out is 400 "Parameter 'company' is not found within the request content body". Extra top-level members are ignored.
+- **Routing:** `<ServiceName>` in the URL is the service's **external name**; the class name is 404. Routing ignores case (`my_service` reaches `My_Service`). `GET /api/services/<group>` lists the services, `GET …/<service>` its operations, `GET …/<operation>` its parameters and return type.
+- **Reply:** a `DataContract` serialises with its `DataMember` names, plus a `"$id": "1"` member from F&O's serialiser that clients should ignore. An operation that returns `str` comes back as a JSON string.
+- To match a BC SOAP operation, name the service's external name after BC's published name and keep BC's parameter and reply names; the client then changes only the URL and adds the company.
 
 ## 6. Authentication
 
@@ -89,12 +96,13 @@ Call JSON operations with `POST` and a JSON body. Learn shows the URL but not th
 - Register the client in Microsoft Entra ID with the **Microsoft Dynamics ERP** API (delegated permissions include *Access Dynamics AX Custom Service* and *Access Dynamics AX data*).
 - In F&O, *System administration > Setup > Microsoft Entra applications*: Client ID, name, and a **dedicated service account** as User ID, with only the roles it needs.
 - The token's resource (audience) is the environment URL **without a trailing slash**.
+- On a **dev** environment, the az CLI's delegated token for a user (`az account get-access-token --resource <environment URL>`) works for custom services, OData and the web client, with no app registration (measured on 10.0.46). Calls then run as that user, in that user's default company. Production clients still need their own app registration.
 - Secrets never go in the repo, the model, or a test fixture: use the agent's secret store or environment variables.
 
 ## 7. Limits and verification
 
 - Service protection limits return HTTP 429 with `Retry-After`; clients must back off. [Limits]
-- Build, deploy, call the operation, check the response against the contract (`fno-contract-tests`). The build and deploy loops are **verified: pending** (`xpp-build`, `fno-ude`).
+- Build, recycle the AOS, call the operation, check the response against the contract (`fno-contract-tests`). The operation answers 12 s after the recycle; it doesn't wait for OData's `$metadata`. Build, recycle and the call are verified on a 10.0.46 dev VM (`xpp-build`); deploying to UDE is still **verified: pending** (`fno-ude`).
 
 ## References (read 2026-12-10)
 

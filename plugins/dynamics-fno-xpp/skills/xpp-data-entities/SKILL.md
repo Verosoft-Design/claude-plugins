@@ -36,10 +36,9 @@ Field names: conceptual, no prefixes, no underscores, no abbreviations; foreign-
 - **Entity key** (*Keys > EntityKey*): every OData call must supply all its fields. [OData] [Build]
 - Microsoft's guidance: consumers address an entity by its **natural key**, never by an implementation-specific key such as a surrogate key the entity generates. [Design]
 - **Matching a GUID-keyed API** (Business Central API pages use `id` = `SystemId`): give the table a GUID field with a unique index (alternate key), never change it, and make it the entity key. **This departs from Learn's guidance** that consumers use the natural key and never a key the entity generates [Design]; we accept that because the existing clients already address every record by `id`, and the contract must not change. Record the decision in the model's docs.
-  - **Default it in the entity's `defaultRow()`, only when it's empty** (`if (!this.Id) { this.Id = newGuid(); }`), the way `xpp-number-sequences` assigns numbers. OData calls `defaultRow` after it sets the request's values and before `validateWrite`, which checks mandatory fields, so a client that omits `id` (as BC clients do) gets one and a client that sends one keeps it. [OData] [Validations]
-  - The table's `initValue()` alone comes too late for OData: it runs inside the entity's write, just before the entity is mapped to its data sources, so after `validateWrite`. Keep the same line in the table's `initValue()` or `insert()` for X++ callers, because X++ and the form engine don't call the entity's `defaultRow`. [Validations]
-  - The other way: keep the entity's `Id` field non-mandatory, so `validateWrite` doesn't ask for it and the table sets it on insert. Say which you chose in the model's docs.
-  - Check the generated `$metadata` `<Key>` to see exactly which properties OData requires (company entities add `dataAreaId`, see below). Add contract cases "create without `id`" and "create with `id`". *Not on Learn as a pattern and not yet run on an environment: the contract tests decide.*
+  - **Measured on 10.0.46** (2026-12-10, not Learn): the table's GUID field **not mandatory**, `AllowEdit = No`, `AllowEditOnCreate = Yes`, and set in the table's `insert()` when it's empty (`if (!this.Id) { this.Id = newGuid(); }`). A POST without `id` answered 201 with a generated `id` in the body and the `Location` header; a POST with a client `id` answered 201 and kept it. Because `validateWrite` doesn't ask for a non-mandatory field, the default in `insert()` is in time.
+  - If the field must be mandatory on the entity, default it in the entity's `defaultRow()` instead, only when it's empty: OData calls `defaultRow` after setting the request's values and before `validateWrite` [OData] [Validations]. Not measured. The table's `initValue()` alone comes too late for OData: it runs inside the entity's write, after `validateWrite` [Validations]. Keep the line in the table's `insert()` either way, for X++ callers.
+  - **The key in the URL includes the company** (measured): a company entity keyed on `id` is addressed as `/data/<set>(dataAreaId='usmf',id=<guid>)`. Business Central's `(<guid>)` and `(id=<guid>)` are 404 on F&O; `$filter=id eq <guid>` works. A client that knows only the GUID needs the company too. Check the generated `$metadata` `<Key>`, and keep the contract cases "create without `id`" and "create with `id`".
 - Don't put RecId values in payloads; business events forbid them too. [Events dev]
 
 ## 3. Company: `dataAreaId` and `cross-company`
@@ -47,7 +46,12 @@ Field names: conceptual, no prefixes, no underscores, no abbreviations; foreign-
 - Tables: `SaveDataPerCompany = Yes` adds a hidden `dataAreaId` and filters every query by the current company. Entities: `PrimaryCompanyContext` names the field that carries the company; when it's set, the entity can't be shared and `dataAreaId` appears in the view. [Cross-company]
 - OData returns the caller's **default company** only. Other companies: `?cross-company=true`; one specific company: `?$filter=dataAreaId eq 'usrt'&cross-company=true`. [OData]
 - Writes: OData creates and updates in the company given in the `PrimaryCompanyContext` field (`dataAreaId`); the framework does the `changeCompany`. In X++, writes use the current company; use `changeCompany` yourself. [Cross-company]
-- Learn's cross-company article also says OData reads are *not* filtered by `dataAreaId` when `PrimaryCompanyContext` is set, which contradicts the OData article. **Always send the company explicitly** (`$filter=dataAreaId eq '…'&cross-company=true`) and let the contract tests pin the real behaviour.
+- Learn's cross-company article also says OData reads are *not* filtered by `dataAreaId` when `PrimaryCompanyContext` is set, which contradicts the OData article. **Measured on 10.0.46, the OData article is right**, with `PrimaryCompanyContext = DataAreaId`: without `cross-company=true`, every call sees only the caller's default company, and quietly:
+  - a read filtered on another company (`$filter=dataAreaId eq 'usrt'`) returns an empty list, and a GET by that company's key is 404;
+  - PATCH and DELETE on another company's key are 400 "No resources were found when selecting for update"; with `cross-company=true` they're 204;
+  - a POST takes the company from `dataAreaId` in the body; without it, the row lands in the caller's default company, silently.
+
+  **Always send the company:** `cross-company=true` on every URL plus `$filter=dataAreaId eq '…'` on reads, and `dataAreaId` in every POST body. The caller's default company isn't necessarily the one you expect (a user's default can be `DAT`).
 
 ## 4. Fields that aren't columns
 
@@ -73,6 +77,7 @@ public List GetColorsByAvailability(boolean onlyAvailableVehicles) { ... }
 - Namespace: `Microsoft.Dynamics.DataEntities`. Learn's calls: `POST /data/BatchJobs/Microsoft.Dynamics.DataEntities.SetBatchJobToWaiting`, `POST /data/DataManagementDefinitionGroups/Microsoft.Dynamics.DataEntities.ImportFromPackage`. Business Central uses `…/salesInvoices({id})/Microsoft.NAV.post`: same action name, different namespace; the contract-test adapter maps it. [Batch OData] [DM API] [BC salesInvoice]
 - An instance method shows in `$metadata` as `IsBound="true"` with the entity as binding parameter. Read `$metadata` to confirm how each action is bound before writing the client call. [OData]
 - **OData actions added through extensions aren't supported.** Put actions on entities you own. [OData]
+- Measured on 10.0.46: a bound action is called as `POST /data/<set>(dataAreaId='usmf',id=<guid>)/Microsoft.Dynamics.DataEntities.<Action>` with a JSON body named after the X++ parameters (`{"pJsonText": "…"}`); `Microsoft.NAV.<Action>`, the unqualified name and the `(<guid>)` key form are 404. A non-void action answers 200 `{"@odata.context": "…#Edm.Boolean", "value": true}`. An error the action throws comes back as 400 with `innererror.message` "Exception occurred while executing action <Action> on Entity <entity>: <your message>".
 
 ## 6. What OData does on each call
 
@@ -81,6 +86,8 @@ Create: `clear`, `initValue`, set fields, `validateField`, `defaultRow`, `valida
 Supported: `$filter` (`eq ne gt ge lt le and or not`, arithmetic, `*` wildcard for contains; **no `has`, no `in`**), `$count`, `$orderby`, `$skip`, `$top`, `$expand` (first level only), `$select`, batch with changesets (atomic), server paging up to 10,000. Enum literal: `Microsoft.Dynamics.DataEntities.NoYes'Yes'` (`eq`/`ne` only). No array fields. [OData]
 
 Throttling: service protection limits answer HTTP 429 with `Retry-After`; clients must wait and retry. [Limits]
+
+Section 9 has what OData actually did on 10.0.46, including the parts that answer 200 and do nothing.
 
 ## 7. Change tracking
 
@@ -92,7 +99,29 @@ Throttling: service protection limits answer HTTP 429 with `Retry-After`; client
 
 - Each public entity needs privileges per integration mode (`DataServices` for OData, `DataManagement` for import/export) in a duty: `xpp-security`. Entities don't support XDS policies. [Security]
 - Entities are SQL views and staging tables are tables: build, then **sync the database** (`xpp-build`, `xpp-db-sync`; on UDE, `fno-ude`). After deploying, *Data management > Framework parameters > Entity settings > Refresh entity list*. [Build] [Overview]
-- Prove the contract: `fno-contract-tests` runs the same suite against the reference API and this entity. **verified: pending** for the build/sync loops.
+- Prove the contract: `fno-contract-tests` runs the same suite against the reference API and this entity. The build, sync, AOS recycle and OData loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); a new entity answers OData after the recycle and the `$metadata` rebuild (about 2 minutes).
+
+## 9. Measured on 10.0.46 (not Learn)
+
+Measured on 2026-12-10 on a 10.0.46 dev VM (platform 7.0.7778.29) against a custom company entity keyed on a GUID, about 100 calls at 70–110 ms each. Learn doesn't describe most of this; where it does, it agrees. `fno-contract-tests` has the adapter rule for each.
+
+- **Keys and company:** the key is `(dataAreaId, id)`; other companies need `cross-company=true` (sections 2 and 3).
+- **Answers 200, does nothing.** These are the dangerous ones:
+  - `$apply=groupby(…)` is ignored: the response is the plain rows.
+  - A client-built `$skiptoken` is ignored: the response is page 1 again, so a cursor loops. Server paging (`Prefer: odata.maxpagesize=<n>`) returns an `@odata.nextLink` with `$skip`/`$top`; follow it. GUIDs can't be compared (`id gt <guid>` is 400), so there's no keyset paging on `id`.
+  - In a multipart `$batch`, writes **outside a changeset** answer 204 and write nothing.
+- **Batch:** no JSON `$batch` (400 "The batch request must have 'multipart/mixed' as the media type"). A changeset is **all or nothing**: when its second request fails, the first is rolled back and the changeset answers one 500 with the error. Content-ID references (`PATCH $1`) are 400 "Invalid URI".
+- **Filters:** `contains`, `startswith`, `endswith`, `tolower`, `in` and the `/$count` path segment are all 400. `eq` with `*` wildcards works and is case-insensitive (`'*abc*'`, `'abc*'`, `'*abc'`); a literal `*` can't be searched. `$count=true` works (`?$count=true&$top=0` for a count). `$schemaversion` and `Data-Access-Intent` are accepted and ignored. Plain `$expand` works; nested options (`$expand=X($select=…)`) are 400.
+- **PUT fails on any entity with a read-only field:** 403 "update not allowed for field '<field>'", whatever body you send. Audit fields and a GUID with `AllowEdit = No` make every entity like that: update with PATCH.
+- **PATCH answers 204 with no body**, also with `Prefer: return=representation`. Re-read the row when the caller needs it. A stale `If-Match` ETag is 412; PATCH and DELETE without `If-Match` also work.
+- **Strings longer than the field are cut silently** (201, value truncated). The value is cut when it's assigned, so X++ validation never sees the overflow: check lengths in the client or adapter before the write, or give the field more room than the contract allows and check the length in X++.
+- **No media streams:** `$metadata` has no entity type with `HasStream` and no `Edm.Stream` property. Attachments and pictures need a custom service (`xpp-custom-services`).
+- **Names:** case-sensitive in URLs and `$select` (`/data/Widgets` is 404 when the set is `widgets`; `$select=Code` is 400 when the field is `code`). Standard entities already own some public names, compared **case-insensitively**: an entity with such a name builds and syncs, but is missing from OData ("Cannot find corresponding entity type"). Field names `createdBy`, `createdDateTime`, `modifiedBy`, `modifiedDateTime` and `tableId` are taken too. Check `$metadata` before choosing a name, and prefix entity sets when in doubt.
+- **Enums:** the wire value is the enum value's name, both ways. An X++ enum value can be named `Work_x0020_Order`, matching Business Central's `_xHHHH_` escapes; the caption (`'Work Order'`) is 400. In `$filter` a plain string is 400 ("incompatible types"); use `Microsoft.Dynamics.DataEntities.<Enum>'<Value>'`.
+- **Dates:** date fields are `Edm.DateTimeOffset` at 12:00 UTC (`2015-01-15T12:00:00Z`). A blank date is `1900-01-01T12:00:00Z`, and a filter on `0001-01-01T00:00:00Z` matches blank rows too. `ModifiedDateTime` mapped as `systemModifiedAt` has **second** precision: `gt <mark>` misses rows written in the same second, `ge` includes them. `CreatedBy` is the F&O user ID (a string such as `Admin`), not a GUID.
+- **Errors:** a failed write is `{"error": {"code": "", "message": "An error has occurred.", "innererror": {"message": "Write failed for table row of type '<Entity>'. Infolog: …", "type": "…AxODataWriteException", "stacktrace": "…"}}}`. An unknown property in the body is 400 with a generic message ("Exception has been thrown by the target of an invocation"). A routing 404 is `{"Message": "No HTTP resource was found …"}`; an unknown key is a 404 with an empty body; a bad batch is Web API's `{"Message", "ExceptionMessage", "StackTrace"}`. The stack trace was exposed on the dev box; check a sandbox before relying on it either way.
+- **Size:** `$metadata` was 51.7 MB with 4,464 entity sets, rebuilt on the first call after each AOS recycle (about 2 minutes). Never fetch it per request.
+- **Custom services ignore the URL's company:** they run in the caller's default company (`xpp-custom-services`).
 
 ## References (Microsoft Learn, read 2026-12-10)
 

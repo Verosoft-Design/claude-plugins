@@ -33,17 +33,21 @@ Phase 0 of building a product as its own F&O model, with the same API its Busine
   - XPP020 (error): a public data entity whose `PublicEntityName` or `PublicCollectionName` isn't in the contract, or isn't the pair the contract gives; a warning when the contract can't be read;
   - XPP021 (warning): an OData action (`[SysODataAction]` or `[SysODataActionAttribute]`) that the contract doesn't give this entity;
   - the contract is JSON (`reference/api-contract.example.json`) or a saved OData `$metadata`; `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file.
+- **`reference/xpp-systest-runner.md`:** a dev-only JSON service that runs SysTest classes inside the AOS and returns a row per test method (`xpp-run-tests`).
 - **Review content:** 30 `microsoft/` articles in `content/xppquality/` covering all 27 `BPCheck*` rules of the Customization Analysis Report and all 21 AppChecker rules, paraphrased with sources; 3 new domains (error-handling, batch, code-quality); BCQuality's findings-report schema (MIT) in `content/xppquality/schemas/`. All 38 articles pass BCQuality's frontmatter validator.
 
 ### Changed
 
 - Examples in the conventions skills and `reference/xpp-core.md` use `CustTable` instead of Asset Management objects. The Asset Management sections of `reference/` are marked legacy.
 - `xpp-feedback-loops` and `fno-vm-setup` point to `fno-ude` for environments.
+- **Loops verified on a 10.0.46 dev VM** (2026-12-10), with timings in the skills: build of one module with labelc and xppc (`xpp-build`: 12.5 s warm, about 109 s for the first build of the day), partial sync with SyncEngine and Windows integrated security (`xpp-db-sync`: 40–69 s; drop 9.8 s), AOS recycle (`xpp-build`: 12 s, OData `$metadata` 128 s more), SysTest inside the AOS (`xpp-run-tests`: 3–4 s for 8 tests), xppbp on the whole module (9.9 s warm), a Playwright form check signed in with a bearer token (`xpp-ui-test`: 12–14 s, no password or MFA), OData (70–110 ms a call) and a custom service (0.45–1 s). The inner loop after a change takes about 3 minutes. `fno-vm-setup` gains working in your own module through a junction, and VM start/stop times.
+- **`SysTestConsole.17.0.exe` doesn't run on that VM** (a missing `System.ValueTuple`, a config pointing at another machine, then a `0xC0000409` crash in `ucrtbase.dll`); `xpp-run-tests` now runs tests inside the AOS.
+- **F&O OData measured against a Business Central client** (10.0.46, about 100 calls), in `xpp-data-entities` section 9 and the `fno-contract-tests` adapter table, marked as measured: the key is `(dataAreaId, id)`; other companies need `cross-company=true` and fail silently without it; `$apply`, a client `$skiptoken` and writes outside a changeset answer 200 or 204 and do nothing; no JSON `$batch`, changesets all or nothing; no filter functions (wildcard `eq` instead); PUT fails on read-only fields; PATCH answers 204 with no body; strings are cut silently; no media streams; standard entities own some names; enum literals in filters; blank dates as 1900-01-01 at noon; the error shape. `xpp-custom-services`: the request body, routing by external name, and custom services ignoring the URL's company.
 - Tests: 132 (from 85); the 9 for `ude-provision.ps1` need PowerShell and are skipped without it.
 
 ### Still "verified: pending"
 
-Build, deploy, database sync, SysTest and the UI loop, on UDE as on the VM. Another lane is running them; their exact commands go into the skills once proven.
+The same loops on UDE (build and deploy through Visual Studio or `pac package`, sync, SysTest after deploying the test module), and the Playwright MCP route. The in-AOS runner, Playwright with a bearer token and OData need only the environment URL and a token, so they should carry over to UDE.
 
 ### Not on Microsoft Learn (said so in the skills)
 
@@ -51,8 +55,9 @@ Build, deploy, database sync, SysTest and the UI loop, on UDE as on the VM. Anot
 - The SysOperation class and method names (`SysOperationServiceController`, `SysOperationServiceBase`, execution modes): only the archived AX 2012 pages describe them. Confirm them with the MCP before writing code.
 - Registering a `NumberSeqApplicationModule` subclass so its references appear without a job; form workflow properties and the submit button's enabling method.
 - The label file format and the label editor, and the replacement for the LCS translation service.
-- The JSON body and error shape of a custom service call, and authentication for a business event's HTTPS endpoint.
-- Learn contradicts itself on whether OData reads default to the user's company or all companies; the skills say to pass the company explicitly.
+- The JSON body and error shape of a custom service call (now measured on 10.0.46, `xpp-custom-services`), and authentication for a business event's HTTPS endpoint.
+- Learn contradicts itself on whether OData reads default to the user's company or all companies. Measured on 10.0.46: the user's default company only, unless `cross-company=true`; the skills say to pass the company explicitly.
+- Most of F&O's OData behaviour in `xpp-data-entities` section 9 (silent no-ops, PUT and PATCH, truncation, dates, error shape): measured, not documented.
 - Learn contradicts itself on retry counts for runtime batch tasks (unsupported and reset to 0, then shown in code); `xpp-batch-jobs` marks it unverified.
 - How to write the `SysSetupConfigAttribute` version argument (Learn describes it but shows no example).
 - What *Is Disabled* means in `pac admin list-app-templates`, and the fields of `pac admin list --json`; the provisioning script reads them defensively.

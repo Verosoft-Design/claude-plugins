@@ -27,7 +27,7 @@ argument-hint: "[AL object, feature or folder to port]"
 | Your own `IntegrationEvent` / `BusinessEvent` publisher | **small, well-named methods others can wrap with CoC**; Microsoft says don't create new delegates | | add `[Hookable]`/`[Wrappable]` only to restrict |
 | `ExternalBusinessEvent` | business event (`BusinessEventsBase` + contract) | `xpp-business-events` | |
 | API page (`PageType = API`, `EntityName`, `EntitySetName`) | public data entity: `PublicEntityName` = `EntityName`, `PublicCollectionName` = `EntitySetName` | `xpp-data-entities` | camelCase names stay camelCase; namespace `Microsoft.NAV` → `Microsoft.Dynamics.DataEntities` |
-| `id` = `SystemId`, `ODataKeyFields = SystemId` | GUID field with a unique index, entity key | `xpp-data-entities` | company entities also key on `dataAreaId`: check `$metadata` |
+| `id` = `SystemId`, `ODataKeyFields = SystemId` | GUID field with a unique index, entity key | `xpp-data-entities` | company entities also key on `dataAreaId`: the URL is `(dataAreaId='<company>',id=<guid>)`, and BC's `(<guid>)` is 404 (measured on 10.0.46) |
 | `companies({id})/…` addressing | `?cross-company=true&$filter=dataAreaId eq '<company>'` | `fno-contract-tests` | the adapter maps company GUID ↔ company ID |
 | API query (`QueryType = API`) | read-only data entity | `xpp-data-entities` | view-based entities emit no data events |
 | Bound action (`[ServiceEnabled]` + `WebServiceActionContext`) `…/workOrders({id})/Microsoft.NAV.release` | `[SysODataActionAttribute('release', true)]` on the entity: `…/WorkOrders(...)/Microsoft.Dynamics.DataEntities.release` | `xpp-data-entities` | not in extensions of standard entities |
@@ -37,7 +37,7 @@ argument-hint: "[AL object, feature or folder to port]"
 | Entitlement | licence mapping of roles (security governance) | `xpp-security` | |
 | No. Series + setup field | number sequence reference on your parameters table | `xpp-number-sequences` | |
 | Job queue entry | SysOperation controller + batch job recurrence | `xpp-batch-jobs` | mark retryable only if safe to rerun |
-| Enum / Option | base enum (`AxEnum`), extensible only if others must add values | `xpp-conventions-enums` | **wire values**: OData sends the member *name*; F&O sends the enum element *name*. Name F&O elements exactly like BC's `$metadata` members. If a BC name holds characters an X++ name can't, expose a string field computed from the enum instead |
+| Enum / Option | base enum (`AxEnum`), extensible only if others must add values | `xpp-conventions-enums` | **wire values**: OData sends the member *name*; F&O sends the enum element *name*. Name F&O elements exactly like BC's `$metadata` members. BC's `_xHHHH_` escapes (`Work_x0020_Order`) work as X++ enum value names, and that name is the wire value both ways (measured on 10.0.46). In `$filter`, F&O needs the qualified literal (`fno-contract-tests`) |
 | Enum `Caption` | enum value label | `xpp-labels` | |
 | Page / page extension | form with a pattern / form extension | `xpp-conventions-forms` | |
 | Report | Mobi (the client renders it from the API) or an F&O SSRS report | | SSRS development isn't on current Learn: use the d365fo MCP (`object_patterns`, `get_knowledge`) and a standard report as the model |
@@ -54,7 +54,7 @@ argument-hint: "[AL object, feature or folder to port]"
 4. **Logic**: classes; table methods for trigger logic; number sequences; batch jobs; business events.
 5. **Security** for every menu item, entity and service operation; **labels** for every string.
 6. **UI**: forms only where users work in F&O itself.
-7. **Prove it**: contract tests against BC, then F&O; SysTests for the logic. Build, sync, SysTest and UI loops are **verified: pending**.
+7. **Prove it**: contract tests against BC, then F&O; SysTests for the logic. The build, sync, SysTest, UI and OData loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); on UDE they're still pending.
 
 Port feature by feature, not object type by object type, so each step can be tested end to end.
 

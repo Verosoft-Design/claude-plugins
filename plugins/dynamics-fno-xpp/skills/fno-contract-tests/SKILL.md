@@ -25,18 +25,32 @@ Point the F&O repo's `.fno-xpp.json` at it (`"contract": "<relative path>"`) and
 
 A profile per environment, outside the public repo or with values from environment variables. No hostnames, tenant IDs or secrets in committed files.
 
+F&O cells marked **(m)** were measured on 2026-12-10 on a 10.0.46 dev VM (platform 7.0.7778.29), about 100 calls against a custom company entity keyed on a GUID; they aren't from Learn. `xpp-data-entities` section 9 has the details.
+
 | Setting | Business Central | F&O |
 | --- | --- | --- |
 | Base URL | `https://api.businesscentral.dynamics.com/v2.0/<environment>/api/<publisher>/<group>/<version>/`; Learn also lists a direct-tenant form, `…/v2.0/<tenant domain>/<environment>/api/…`. Learn's service-to-service sample uses the first form and names the tenant only in the token request | `https://<environment>/data/` |
-| Auth | OAuth 2.0 against the BC API; service-to-service with a Microsoft Entra app needs no user licence | OAuth 2.0, resource = environment URL **without trailing slash**; the Entra app registered in *Microsoft Entra applications* with a service account user |
-| Company | path segment `companies(<company id>)/` | `cross-company=true` plus `$filter=dataAreaId eq '<company>'` on reads; `dataAreaId` in the body on create |
-| Entity URL | `…/companies(<id>)/<entitySetName>(<id>)` | `/data/<PublicCollectionName>(<key fields>)`, every key field the entity declares (company entities include `dataAreaId`): read `$metadata` |
-| Bound action | `POST …/<set>(<id>)/Microsoft.NAV.<action>` | `POST /data/<set>(<keys>)/Microsoft.Dynamics.DataEntities.<action>` |
-| Custom operation | OData V4 unbound action or SOAP codeunit | `POST /api/services/<group>/<service>/<operation>` with a JSON body |
-| Enum in `$filter` | per BC's OData rules | `Microsoft.Dynamics.DataEntities.<Enum>'<Member>'`, `eq`/`ne` only |
-| `$filter` functions | `contains`, `startswith` and the other OData functions BC supports | no functions: "contains" is a wildcard, `Field eq '*text*'`; `in` and `has` aren't supported. Translate in the adapter, or keep the client's filters to `eq`/`ne`/`gt`/`ge`/`lt`/`le`/`and`/`or`/`not` |
-| `$expand` | per BC's OData rules | first level only: no nested `$expand` |
-| Events | webhook subscription with handshake | business event or data event to an endpoint the test owns |
+| Auth | OAuth 2.0 against the BC API; service-to-service with a Microsoft Entra app needs no user licence | OAuth 2.0, resource = environment URL **without trailing slash**; the Entra app registered in *Microsoft Entra applications* with a service account user. (m) On a dev environment the az CLI's delegated token for a user works for OData, custom services and the web client, with no app registration |
+| Company | path segment `companies(<company id>)/` | (m) the caller's **default company** unless `cross-company=true`, and silently: reads return nothing, a GET by key is 404, PATCH and DELETE are 400. Send `cross-company=true` on every URL, `$filter=dataAreaId eq '<company>'` on reads, `dataAreaId` in POST bodies; the adapter maps company GUID → `dataAreaId` |
+| Entity URL | `…/companies(<id>)/<entitySetName>(<id>)` | (m) `/data/<set>(dataAreaId='<company>',id=<guid>)`: every key field (company entities include `dataAreaId`). `(<guid>)` and `(id=<guid>)` are 404; `$filter=id eq <guid>` works |
+| Names | case-insensitive | (m) case-sensitive: a set or field in another case is 404 or 400. Standard entities own some names, compared case-insensitively: a clashing entity builds and syncs but is missing from OData. Prefix the sets, or keep a rename table in the adapter |
+| Bound action | `POST …/<set>(<id>)/Microsoft.NAV.<action>` | (m) `POST /data/<set>(<keys>)/Microsoft.Dynamics.DataEntities.<action>`, body named after the X++ parameters; `Microsoft.NAV.` and unqualified names are 404. A non-void action answers `{"value": …}` |
+| Custom operation | OData V4 unbound action or SOAP codeunit | `POST /api/services/<group>/<service external name>/<operation>`, one JSON member per X++ parameter. (m) It runs in the caller's default company whatever the URL says: pass the company as a parameter (`xpp-custom-services`) |
+| Enum in a body | member names, with `_xHHHH_` escapes (`Work_x0020_Order`) | (m) the same, when the X++ enum value carries that name; the caption is 400 |
+| Enum in `$filter` | `type eq 'Transfer'` | (m) a plain string is 400; `Microsoft.Dynamics.DataEntities.<Enum>'<Member>'`, `eq`/`ne` only |
+| `$filter` functions | `contains`, `startswith`, `in` and the other functions BC supports | (m) `contains`, `startswith`, `endswith`, `tolower` and `in` are 400. Rewrite: `contains(tolower(x),'abc')` → `x eq '*abc*'` (wildcard `eq` is case-insensitive), `startswith` → `'abc*'`, `endswith` → `'*abc'`, `in` → an `or` chain. Or keep the client's filters to `eq`/`ne`/`gt`/`ge`/`lt`/`le`/`and`/`or`/`not` |
+| Count | `/$count`, `$count=true` | (m) `/$count` is 400; `?$count=true&$top=0`, read `@odata.count` |
+| `$apply` | aggregation (`groupby`) | (m) **ignored: 200 with the plain rows.** The adapter answers "not supported" without calling |
+| `$expand` | per BC's OData rules | first level only; (m) nested options (`$expand=X($select=…)`) are 400: apply them client-side |
+| Paging | server `$skiptoken`; a client-built `$skiptoken` as a cursor | (m) `@odata.nextLink` with `$skip`/`$top`. A client `$skiptoken` is **ignored: page 1 again**, and `id gt <guid>` is 400. Follow `nextLink` or page with `$skip` |
+| Batch | JSON `$batch` with `dependsOn`; requests before a failure stay committed | (m) `multipart/mixed` only (JSON is 400). A changeset is **all or nothing**. Writes **outside a changeset answer 204 and write nothing**. Content-ID references are 400. Put every write in a changeset, or send requests one by one for BC's semantics |
+| Update | `PUT` with `If-Match: *` | (m) PUT is 403 on any entity with a read-only field; PATCH works but answers **204 with no body**, also with `Prefer: return=representation`: re-read when the client needs the row. A stale ETag is 412 |
+| String too long | error | (m) **cut silently** (201): the adapter checks lengths from the contract before writing |
+| Dates | `Edm.Date`; blank `0001-01-01` | (m) `Edm.DateTimeOffset` at 12:00 UTC; blank `1900-01-01T12:00:00Z`. Read: strip the time, map 1900-01-01 → 0001-01-01. Write: `YYYY-MM-DDT12:00:00Z` |
+| Delta (`systemModifiedAt`) | millisecond precision | (m) second precision: `ge` and de-duplicate |
+| Media | streams through `@odata.mediaEditLink` | (m) none: no `HasStream`, no `Edm.Stream`. A custom service carries the bytes |
+| Errors | `{"error": {"code", "message"}}` | (m) `{"error": {"code": "", "message": "An error has occurred.", "innererror": {"message": "Write failed for table row of type '<Entity>'. Infolog: …"}}}`; a routing 404 is `{"Message": …}`, an unknown key a 404 with an empty body. The adapter normalises to the client's shape |
+| Events | webhook subscription with handshake | business event or data event to an endpoint the test owns; (m) no OData webhooks |
 
 Each difference in this table lives in **one adapter** per target. Test cases never contain URLs, namespaces or company syntax. [BC endpoints] [BC S2S] [BC custom API] [BC bound actions] [F&O OData] [F&O custom services] [F&O endpoints]
 
@@ -46,9 +60,9 @@ For every entity in the contract:
 
 1. **Metadata:** entity type and set exist with the contract's names; key properties; every contract field exists with the same name, case and type; enum members match the contract's wire values; bound actions exist.
 2. **Read:** list with `$top`, `$select`, `$filter` on the fields the client filters on, `$orderby`; get by key; a missing key returns 404 on both.
-3. **Create:** minimal valid body → 201; generated fields (`id`, numbers, timestamps) come back; a body **without `id`** and a body **without the number** still create the record and return both (F&O assigns them before `validateWrite`, see `xpp-data-entities` and `xpp-number-sequences`); a body missing a mandatory field fails on both, and the error the client shows is usable on both.
+3. **Create:** minimal valid body → 201; generated fields (`id`, numbers, timestamps) come back; a body **without `id`** and a body **without the number** still create the record and return both (measured on 10.0.46 for a non-mandatory GUID set in the table's `insert()`; see `xpp-data-entities` and `xpp-number-sequences`); a body missing a mandatory field fails on both, and the error the client shows is usable on both. A string one character over the field's length fails on BC; on F&O it's cut silently, so this case proves the adapter's length check.
    - **Dependent fields:** for every field whose BC `OnValidate` sets other fields, write it through the API and check those fields were set. F&O's OData never calls `modifiedField` (`al-to-xpp-porting`).
-4. **Update:** `PATCH` with the `@odata.etag` the read returned (`If-Match`); a stale ETag is rejected on both.
+4. **Update:** `PATCH` with the `@odata.etag` the read returned (`If-Match`); a stale ETag is rejected on both (412 on F&O). Re-read the row to check the change: F&O's PATCH answers with no body.
 5. **Delete**, if the client deletes.
 6. **Actions and services:** same inputs, same observable result (state change, response shape). For services, compare the JSON response key by key against the contract.
 7. **Company isolation:** a record created in company A is not returned when reading company B.
@@ -56,13 +70,16 @@ For every entity in the contract:
 
 Compare **shapes and behaviour, not values** that legitimately differ: GUIDs, numbers from a series or sequence, timestamps, ETags. Normalise those in the adapter; flag everything else.
 
+**Assert results, not status codes.** On F&O, `$apply`, a client `$skiptoken` and writes outside a changeset answer 200 or 204 and do nothing (measured). Each case checks the data: the aggregate's values, a second page with different rows, a written row read back.
+
 ## 4. Running it
 
 - Same suite, `--target bc`, then `--target fno`, then a diff of the two result files. Run BC first: it's the reference, so a BC failure means the test is wrong.
 - **One environment per agent lane:** each lane's profile points at its own F&O environment (`fno-ude`) and its own BC sandbox or company. Never share a company between lanes: tests create and delete data.
 - Seed data through the API itself in a setup step, and delete it in teardown, so runs don't depend on demo data.
+- One call by hand, to debug a case: take a token (`az account get-access-token --resource "$FNO_URL" --query accessToken -o tsv` on a dev environment) and pass the header through a file descriptor, so the token stays out of the command line and the shell history: `curl -sS -H @<(printf 'Authorization: Bearer %s\n' "$token") "$FNO_URL/data/<set>?\$top=5&cross-company=true"`.
 - Throttling: F&O answers 429 with `Retry-After`; the adapter waits and retries, and treats a BC 429 the same way. Keep the suite small enough to run after each F&O deploy.
-- First call after an F&O deploy or AOS restart is slow (metadata warm-up); warm up before timing anything. [F&O OData]
+- First call after an F&O deploy or AOS recycle is slow: OData rebuilds `$metadata` (about 2 minutes on the 10.0.46 dev VM, 51.7 MB). Warm up before timing anything; after that a call takes 70–110 ms. [F&O OData]
 
 ## 5. Reading the results
 
@@ -74,7 +91,7 @@ Compare **shapes and behaviour, not values** that legitimately differ: GUIDs, nu
 | fails on F&O only, behaviour | logic gap | fix in X++, add a SysTest for it |
 | differs by design (keys, company, events) | adapter rule | write it in the adapter and tell the client team |
 
-Report: targets, contract version, cases run/passed/failed per target, and every adapter rule added. The F&O build, sync and deploy loops this depends on are **verified: pending**.
+Report: targets, contract version, cases run/passed/failed per target, and every adapter rule added. The F&O build, sync, AOS recycle and OData loops this depends on are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); deploying to UDE is still **verified: pending** (`fno-ude`).
 
 ## References (Microsoft Learn, read 2026-12-10)
 
