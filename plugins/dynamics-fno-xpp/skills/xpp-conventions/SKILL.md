@@ -19,7 +19,7 @@ Folder-specific rules load on their own: `xpp-conventions-tables` (AxTable, AxTa
 - **Your model only.** Edit files under `<Package>/<Model name>/` of this repo's model. Never touch a Microsoft package (lint XPP015) or another model; extend instead: table/form/enum extensions, Chain of Command (`[ExtensionOf]`, class name ends in `_Extension`), event handlers. No overlayering.
 - **Look up, don't guess.** Every standard table, field, method, EDT, enum value, label and form control you reference must come from the d365fo MCP (`search`, `get_object_info`, `find_references`, `extension_info`, `labels`) or the `fno-explorer` agent, with the path it was found at. Kernel classes (`Query`, `DictTable`, `FormRun`) aren't indexed; compile to confirm those.
 - **Prefer the MCP's writers** on the VM: `d365fo_file` (create, modify), `generate_object`, and `labels` (create). They write through Microsoft's metadata API, register the object in the `.rnrproj` and refresh the index. Ask `get_knowledge` (kind `op-spec`) for each operation's contract. Hand-edit XML when the MCP isn't reachable, then call `update_symbol_index` with the paths.
-- **Names:** every new object and every field added to a standard table starts with the model prefix (the session context shows it; TAG uses `TAG`) (XPP013). Extensions are named `<Base>.<Model or suffix>`, e.g. `EntAssetObjectTable.TheAssetGuardian`. `<Name>` equals the file name (XPP004).
+- **Names:** every new object and every field added to a standard table starts with the model prefix (the session context shows it; TAG uses `TAG`) (XPP013). Extensions are named `<Base>.<Model or suffix>`, e.g. `CustTable.<Model>`. `<Name>` equals the file name (XPP004).
 - **Register** every new object in the package's `.rnrproj`: `<Content Include="AxTable\TAGFoo">` with `SubType`, `Name` and `Link`, like its neighbours (XPP012).
 - **XML:** well-formed (XPP001); keep node order; minimal diffs, no reformatting; X++ inside `<![CDATA[ ... ]]>` (XPP002); the root element and namespace standard XML uses for that folder (XPP003, XPP005).
 - **Property values:** most properties take `Yes`/`No` (`AllowEdit`, `Mandatory`, `InsertIfEmpty`…); about 30 take lowercase `true`/`false` (`IsExtensible`, `AllowBlank`, `Nullable`…). Copy a standard object, and trust the lint (XPP006).
@@ -39,10 +39,11 @@ Folder-specific rules load on their own: `xpp-conventions-tables` (AxTable, AxTa
 
 Runs after every Edit/Write on AOT XML, a Descriptor or a `.rnrproj`. CLI: `python scripts/xpp-xml-lint.py <files>`. `FNO_XPP_LINT=0` disables it; `FNO_XPP_PREFIX` sets the prefix.
 
-Repository settings live in `.fno-xpp.json` (the nearest one walking up from the edited file, stopping at the repository root): `denyPrefixes` (default `["EntAsset"]`, `[]` turns XPP019 off) and `contract` (a JSON contract like `${CLAUDE_PLUGIN_ROOT}/reference/api-contract.example.json`, or a saved OData `$metadata`; XPP020 and XPP021 run only when it is set). `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file.
+Repository settings live in `.fno-xpp.json` (the nearest one walking up from the edited file, stopping at the repository root): `denyPrefixes` (default `["EntAsset"]`, matched ignoring case like X++ names, so keep prefixes distinctive; `[]` turns XPP019 off) and `contract` (a JSON contract like `${CLAUDE_PLUGIN_ROOT}/reference/api-contract.example.json`, or a saved OData `$metadata`; XPP020 and XPP021 run only when it is set). `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file. The file is plain JSON: no comments.
 
 | Code | Severity | Means |
 | --- | --- | --- |
+| XPP000 | warning | `.fno-xpp.json` can't be read or has a wrong value; defaults apply until it's fixed |
 | XPP001 | error | XML not well-formed |
 | XPP002 | error | `<![CDATA` without `[` ("Metadata element is not readable") |
 | XPP003 | error | root element doesn't match the Ax* folder |
@@ -61,9 +62,9 @@ Repository settings live in `.fno-xpp.json` (the nearest one walking up from the
 | XPP016 | warning | CoC wrapper with a default parameter value |
 | XPP017 | error | reserved word as a variable or parameter name |
 | XPP018 | warning | `order by` after `where` in a select |
-| XPP019 | error | name starts with a denied prefix (default `EntAsset`, Microsoft's Asset Management) |
-| XPP020 | error/warning | public data entity name or collection name not in the API contract; warning when the contract can't be read |
-| XPP021 | warning | OData action (`SysODataActionAttribute`) not in the API contract |
+| XPP019 | error | name starts with a denied prefix, ignoring case (default `EntAsset`, Microsoft's Asset Management); comments and plain string literals don't count, label IDs do |
+| XPP020 | error/warning | public data entity name or collection name not in the API contract, or not the pair the contract gives; warning when the contract can't be read |
+| XPP021 | warning | OData action (`[SysODataAction]` or `[SysODataActionAttribute]`) that isn't this entity's in the API contract |
 
 Its data (`scripts/xpp_xml_facts.json`) comes from 143,603 standard XML files on 10.0.46 and the compiler's reserved-word list. On 5,564 standard objects it reports nothing but XPP015.
 

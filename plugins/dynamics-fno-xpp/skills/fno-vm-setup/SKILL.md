@@ -7,7 +7,7 @@ argument-hint: "[check|install|record]"
 
 # Set up an F&O dev VM for agents
 
-> LCS was removed in November 2026, so LCS cloud-hosted VMs are no longer the dev box. For new work, provision one UDE environment per agent lane with `fno-ude`, and use this skill for the tools on the Windows build VM (Node, Python, d365fo.tools, the MCP, SSH).
+> We develop on UDE, not on LCS cloud-hosted VMs (our decision, 2026-12-10; Microsoft froze new LCS projects on 2026-02-16 but existing ones keep working: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/lifecycle-services/lcs-project-creation-freeze). For new work, provision one UDE environment per agent lane with `fno-ude`, and use this skill for the tools on the Windows build VM (Node, Python, d365fo.tools, the MCP, SSH).
 
 X++ only compiles on a machine with PackagesLocalDirectory (PLD): there is no Linux compiler and no language server. Agents build, sync, test and drive the UI on the dev VM, and read and edit from anywhere.
 

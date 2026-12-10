@@ -15,8 +15,9 @@ argument-hint: "[AL object, feature or folder to port]"
 | Business Central (AL) | Dynamics 365 F&O (X++) | Skill | Watch |
 | --- | --- | --- | --- |
 | Table | table (`AxTable`) with prefix, EDTs per field, `SaveDataPerCompany` for company data | `xpp-conventions-tables` | BC's `DataPerCompany` becomes F&O's `SaveDataPerCompany` (`DataAreaId` on each row) |
-| Table triggers `OnInsert`/`OnModify`/`OnDelete`/`OnRename` | table methods `insert`, `update`, `delete` (call `super()`), `initValue`, `validateWrite`, `validateDelete` | `xpp-conventions-tables` | OData and data management run them too, in Learn's documented order |
-| Field `OnValidate` | `validateField` (accept or reject) and `modifiedField` (react) on the table | | forms call them; OData calls `validateField` too |
+| Table triggers `OnInsert`/`OnModify`/`OnDelete` | table methods `insert`, `update`, `delete` (call `super()`), `initValue`, `validateWrite`, `validateDelete` | `xpp-conventions-tables` | table `initValue`, `validateField`, `validateWrite` and `validateDelete` run on every path, OData included [Defaults] |
+| Table trigger `OnRename` | no rename trigger in F&O. Renaming a primary key goes through `renamePrimaryKey`, which also renames the foreign keys in other tables [renamePrimaryKey] | | with a GUID entity key (below), the API key doesn't change when the business key is renamed |
+| Field `OnValidate` | split it three ways: **accept or reject** → table `validateField`; **dependent fields the API must also set** → the entity's `defaultRow` with `defaultField` and `getDefaultingDependencies` (fixed starting values → table `initValue`); **form-only reactions** → table `modifiedField` | `xpp-data-entities` | OData calls `initValue`, `validateField`, `defaultRow` and `validateWrite`, but **never `modifiedField`**: logic left there silently stops running for API creates and updates. Add a contract case: write field A through the API, check that B was set [Defaults] [OData] |
 | FlowField `Sum`/`Count`/`Average`/`Min`/`Max` | **computed column** on the data entity (SQL); **display method** on table/form for UI | `xpp-data-entities` | cache display methods (`SysClientCacheDataMethodAttribute`, CAR `BPCheckDisplayMethodCached`); no `CalcFields`: compute in a `select sum(...)` |
 | FlowField `Exist` / `Lookup` | computed column, or a join in the entity's data sources; display method in forms | `xpp-data-entities` | |
 | FlowFilter | parameters of a display/query method, or a filter the client sends | | |
@@ -40,7 +41,7 @@ argument-hint: "[AL object, feature or folder to port]"
 | Enum `Caption` | enum value label | `xpp-labels` | |
 | Page / page extension | form with a pattern / form extension | `xpp-conventions-forms` | |
 | Report | Mobi (the client renders it from the API) or an F&O SSRS report | | SSRS development isn't on current Learn: use the d365fo MCP (`object_patterns`, `get_knowledge`) and a standard report as the model |
-| Install / upgrade codeunit | class implementing `SysSetup` (runs during database sync; `SysSetupConfigAttribute(continueOnError, timeout)`) | | must be idempotent: it runs on every sync |
+| Install / upgrade codeunit, upgrade tags | class implementing `SysSetup`, run by database sync, with `[SysSetupConfigAttribute(continueOnError, timeout, version)]` | | **Versioned (10.0.27+):** a class runs once per version (default 1.0); only version 0.0 runs on every sync, so bump the version whenever the logic changes, like a new upgrade tag. Without the attribute, `ContinueOnError` is true and the timeout 120 s (range 1–600): set `false` for an upgrade that must not be skipped. Longer work: extend `SysSetupAsync` (runs as a batch job, no timeout). Learn doesn't show how to write the version argument: copy it from a standard class [SysSetup] |
 | Captions, `Label` variables, XLIFF | labels, one file per language | `xpp-labels` | |
 | `Error`/`Message`/`Confirm` | `throw error("@…")`, `info`/`warning`; ask questions only in interactive code, never in services or batch | | |
 | `Commit` inside a process | `ttsbegin`/`ttscommit` around the unit of work; no commits inside loops | | business events send on commit |
@@ -71,6 +72,9 @@ Port feature by feature, not object type by object type, so each step can be tes
 - F&O: Events and delegates (pre/post handlers, SubscribesTo): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-events
 - F&O: Delegates (don't create new ones; prefer CoC): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/extensibility/extensible-code-delegates
 - F&O: Class extension (Chain of Command): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/extensibility/method-wrapping-coc
-- F&O: SysSetupConfigAttribute: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-tools/syssetupconfigattribute
+- [SysSetup] F&O: SysSetupConfigAttribute (versioning, defaults, SysSetupAsync): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-tools/syssetupconfigattribute
+- [Defaults] F&O: Validations, default values, and unmapped fields: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/validations-defaults-unmapped-fields
+- [OData] F&O: Open Data Protocol (validate methods in call order): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/odata
+- [renamePrimaryKey] `xRecord.renamePrimaryKey` (API reference): https://learn.microsoft.com/dotnet/api/dynamics.ax.application.xrecord.renameprimarykey
 - F&O: Customization analysis report (BPCheckDisplayMethodCached): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-tools/customization-analysis-report
 - F&O: OData, data entities, custom services, business events, security, number sequences, batch: see the skills named in the map.

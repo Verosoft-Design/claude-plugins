@@ -8,7 +8,7 @@ Phase 0 of building a product as its own F&O model, with the same API its Busine
 
 - **Own objects only.** TAG builds its own tables and never uses Microsoft's Asset Management (`EntAsset*`). The lint enforces it (XPP019), and `reference/asset-management.md` is kept as legacy.
 - **Same API contract as Business Central.** F&O exposes the entity sets, field names and action names Mobi already calls in BC; BC's SOAP operations become F&O custom services with the same JSON. One contract test suite runs against BC, then F&O.
-- **UDE, one environment per agent lane.** LCS was removed in November 2026. Each lane gets its own unified developer environment in Power Platform; a Windows VM stays the build box.
+- **UDE, one environment per agent lane.** We develop on UDE, not on LCS cloud-hosted VMs. Microsoft hasn't shut LCS down: new LCS projects have been frozen since 2026-02-16, existing projects keep working, and a self-service move to the Power Platform admin center is in public preview ([LCS project creation freeze](https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/lifecycle-services/lcs-project-creation-freeze)). Each lane gets its own unified developer environment in Power Platform; a Windows VM stays the build box.
 - **Module name = model name** for new models.
 
 ### Added
@@ -26,11 +26,12 @@ Phase 0 of building a product as its own F&O model, with the same API its Busine
   - `xpp-review`: a review over 8 domains with lint and xppbp output as evidence, findings in BCQuality's report schema;
   - `fno-contract-tests`: a generic API contract suite, one adapter per target (BC, F&O);
   - `fno-ude` (`/fno-ude`): layout, capacity check, one-time provisioning, per-lane accounts, `pac auth` profiles and Visual Studio metadata configurations.
-- **`scripts/ude-provision.ps1`:** for a Power Platform admin, once. Windows PowerShell 5.1; pac CLI or the PowerShell admin module; dry run by default, `-Apply` to create. Checks capacity (1 GB operations and 1 GB Dataverse database per environment, from numbers the admin reads in the admin center), reuses environments that exist, assigns each lane's developer, writes a private lanes file. Tested against a stand-in `pac`, not against a tenant.
-- **Lint XPP019–XPP021** with repository settings in `.fno-xpp.json` (`scripts/fno_config.py`):
-  - XPP019 (error): a name starting with a denied prefix (default `EntAsset`); files in Microsoft packages aren't flagged;
-  - XPP020 (error): a public data entity whose `PublicEntityName` or `PublicCollectionName` isn't in the contract; a warning when the contract can't be read;
-  - XPP021 (warning): an OData action not in the contract;
+- **`scripts/ude-provision.ps1`:** for a Power Platform admin, once. Windows PowerShell 5.1; pac CLI or the PowerShell admin module; dry run by default, `-Apply` to create. No default template: the dry run lists the `D365_FinOps_*` templates the tenant offers and stops if `-Template` isn't one of them. Checks capacity (1 GB operations and 1 GB Dataverse database per environment, from numbers the admin reads in the admin center) and every environment in the tenant by name and domain: it reuses a lane's environment only if it's a Sandbox with the expected domain and finance and operations apps, and stops on a half-made one, so a rerun after a timeout never creates a second environment (`-ReuseExisting` overrides, per lane). Waits up to `-WaitMinutes` (default 180) per create, checks the domain afterwards, keeps pac's stderr out of PowerShell's error stream, assigns each lane's developer, and merges the lanes into `%LOCALAPPDATA%\fno-ude\ude-lanes.json`, refusing a path inside a git work tree unless it's ignored. Tested against a stand-in `pac` under PowerShell 7, not against a tenant or under Windows PowerShell 5.1.
+- **Lint XPP000 and XPP019–XPP021** with repository settings in `.fno-xpp.json` (`scripts/fno_config.py`; plain JSON, found up to the repository root, a `.git` folder or file):
+  - XPP000 (warning): the settings file can't be read or has a wrong value;
+  - XPP019 (error): a name starting with a denied prefix (default `EntAsset`), ignoring case; comments and plain string literals don't count, label IDs do; files in Microsoft packages aren't flagged;
+  - XPP020 (error): a public data entity whose `PublicEntityName` or `PublicCollectionName` isn't in the contract, or isn't the pair the contract gives; a warning when the contract can't be read;
+  - XPP021 (warning): an OData action (`[SysODataAction]` or `[SysODataActionAttribute]`) that the contract doesn't give this entity;
   - the contract is JSON (`reference/api-contract.example.json`) or a saved OData `$metadata`; `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file.
 - **Review content:** 30 `microsoft/` articles in `content/xppquality/` covering all 27 `BPCheck*` rules of the Customization Analysis Report and all 21 AppChecker rules, paraphrased with sources; 3 new domains (error-handling, batch, code-quality); BCQuality's findings-report schema (MIT) in `content/xppquality/schemas/`. All 38 articles pass BCQuality's frontmatter validator.
 
@@ -38,7 +39,7 @@ Phase 0 of building a product as its own F&O model, with the same API its Busine
 
 - Examples in the conventions skills and `reference/xpp-core.md` use `CustTable` instead of Asset Management objects. The Asset Management sections of `reference/` are marked legacy.
 - `xpp-feedback-loops` and `fno-vm-setup` point to `fno-ude` for environments.
-- Tests: 109 (from 85).
+- Tests: 121 (from 85).
 
 ### Still "verified: pending"
 
@@ -52,6 +53,9 @@ Build, deploy, database sync, SysTest and the UI loop, on UDE as on the VM. Anot
 - The label file format and the label editor, and the replacement for the LCS translation service.
 - The JSON body and error shape of a custom service call, and authentication for a business event's HTTPS endpoint.
 - Learn contradicts itself on whether OData reads default to the user's company or all companies; the skills say to pass the company explicitly.
+- Learn contradicts itself on retry counts for runtime batch tasks (unsupported and reset to 0, then shown in code); `xpp-batch-jobs` marks it unverified.
+- How to write the `SysSetupConfigAttribute` version argument (Learn describes it but shows no example).
+- What *Is Disabled* means in `pac admin list-app-templates`, and the fields of `pac admin list --json`; the provisioning script reads them defensively.
 - The `MicrosoftDocs/dynamics-365-unified-operations-public` repository returned 404 on 2026-12-10, so pages were read live on Learn and paraphrased, not vendored.
 
 ## 0.1.0 — 2026-10-29

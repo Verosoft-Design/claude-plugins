@@ -22,7 +22,7 @@ claude plugin install mattpocock-skills@claude-plugins-official
 - Node.js, which runs the hook launcher and both MCP servers;
 - Python 3 for the hooks (`python3`, `python` or `py -3`; set `FNO_PYTHON` to override).
 
-**Environments:** LCS was removed in November 2026, so development runs on unified developer environments (UDE) in Power Platform, one per agent lane. `/fno-ude` checks capacity, gives a Power Platform admin a one-time provisioning script (`scripts/ude-provision.ps1`, pac CLI or PowerShell), and sets up each lane to target its own environment. A Windows VM stays the build box.
+**Environments:** we develop on unified developer environments (UDE) in Power Platform, one per agent lane, not on LCS cloud-hosted VMs (our decision, 2026-12-10). Microsoft hasn't shut LCS down: new projects have been frozen since 2026-02-16 and existing ones keep working ([LCS project creation freeze](https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/lifecycle-services/lcs-project-creation-freeze)). `/fno-ude` checks capacity, gives a Power Platform admin a one-time provisioning script (`scripts/ude-provision.ps1`, pac CLI or PowerShell), and sets up each lane to target its own environment. A Windows VM stays the build box.
 
 **On the Windows build VM:** the community [d365fo-mcp-server](https://github.com/dynamics365ninja/d365fo-mcp-server) (MIT), d365fo.tools and `@playwright/mcp`. `/fno-vm-setup` walks through it.
 
@@ -35,9 +35,9 @@ First time in a repo: `/fno-init` writes its `CLAUDE.md`.
 | Failure mode | What the plugin does |
 | --- | --- |
 | Invents table, field and method names, or CoC signatures | d365fo MCP `search`, `get_object_info`, `find_references` (with the xref database), `extension_info`, `labels`; the `fno-explorer` agent cites PLD paths |
-| Breaks the metadata reader with hand-written XML | `PostToolUse` lint, 21 checks: well-formed XML, CDATA, Yes/No vs true/false per property, real form control types and patterns, `.rnrproj` registration, prefix, extension naming, reserved words, select clause order |
-| Extends a standard module the product decided not to use | XPP019: a deny-list of object prefixes in `.fno-xpp.json` (default `EntAsset`, Microsoft's Asset Management) |
-| Drifts from the API another client already calls | XPP020/XPP021: with a contract file configured, data entity public names and OData actions must exist in it; `fno-contract-tests` runs the same assertions against Business Central and F&O |
+| Breaks the metadata reader with hand-written XML | `PostToolUse` lint, 22 checks: well-formed XML, CDATA, Yes/No vs true/false per property, real form control types and patterns, `.rnrproj` registration, prefix, extension naming, reserved words, select clause order |
+| Extends a standard module the product decided not to use | XPP019: a deny-list of object prefixes in `.fno-xpp.json` (default `EntAsset`, Microsoft's Asset Management), matched ignoring case like X++ names |
+| Drifts from the API another client already calls | XPP020/XPP021: with a contract file configured, a data entity's public names and OData actions must be the ones the contract gives that entity; `fno-contract-tests` runs the same assertions against Business Central and F&O |
 | Edits a Microsoft package, or overlayers | The lint flags any file in a Microsoft package (XPP015); conventions say extend: CoC, event handlers, table and form extensions |
 | Ignores the model's conventions (prefix, naming, labels) | Session start prints the model, module vs model name, layer, references, prefix and project; `xpp-conventions` plus 4 folder-scoped rule sets auto-load on AOT XML |
 | "Compiles, so it works" | `xpp-feedback-loops` ranks the loops and says what each proves; `xpp-run-tests` runs SysTest; `xpp-ui-test` drives the web client |
@@ -57,7 +57,7 @@ Process discipline (brainstorming, plans, TDD, debugging, verification) comes fr
 **Hooks** (`hooks/hooks.json`; exec form `node scripts/run-python.mjs <script>`, which finds Python on Windows and Unix):
 - `SessionStart` → `scripts/session-start.py`, silent outside F&O repos.
 - `PostToolUse` on Edit/Write → `scripts/xpp-xml-lint.py` (`FNO_XPP_LINT=0` disables it). It is also a CLI: `python scripts/xpp-xml-lint.py <files>`.
-  - Repository settings in `.fno-xpp.json`, found walking up from the edited file to the repository root: `denyPrefixes` (default `["EntAsset"]`) and `contract` (JSON like `reference/api-contract.example.json`, or a saved OData `$metadata`). `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override it.
+  - Repository settings in `.fno-xpp.json` (plain JSON), found walking up from the edited file to the repository root (a `.git` folder, or a `.git` file in a worktree): `denyPrefixes` (default `["EntAsset"]`) and `contract` (JSON like `reference/api-contract.example.json`, or a saved OData `$metadata`). `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override it.
 
 **Agent:** `fno-explorer`, read-only standard-code lookups with citations.
 
@@ -71,7 +71,7 @@ Process discipline (brainstorming, plans, TDD, debugging, verification) comes fr
 
 **Scripts:**
 - `xpp-bp-check.ps1` runs Microsoft's xppbp directly, read-only. Use it instead of the MCP's `run_bp_check` when the model's name differs from its module.
-- `ude-provision.ps1`, for a Power Platform admin, once: checks capacity, creates one UDE per lane (`pac admin create … --enable-dev-tools`, or the PowerShell admin module), assigns each lane's developer, and writes a private lanes file. Dry run by default; `-Apply` changes the tenant. Windows PowerShell 5.1.
+- `ude-provision.ps1`, for a Power Platform admin, once: lists the templates the tenant offers, checks capacity and every existing environment by name and domain, creates one UDE per lane (`pac admin create … --enable-dev-tools`, or the PowerShell admin module), assigns each lane's developer, and records the lanes in a file outside the repository. Dry run by default; `-Apply` changes the tenant; a rerun never creates a second environment for a lane. Windows PowerShell 5.1.
 
 **Review content:** `content/xppquality/` holds 38 BCQuality-format articles in 8 domains: 30 adapted from Microsoft (every `BPCheck*` rule of the Customization Analysis Report and all 21 AppChecker rules, each citing its source), 6 platform facts and 2 TAG rules. `xpp-review` reads them and reports in BCQuality's findings schema, copied to `content/xppquality/schemas/`.
 
@@ -106,6 +106,6 @@ Process discipline (brainstorming, plans, TDD, debugging, verification) comes fr
 
 ## Maintaining
 
-Run the tests: `python3 -m unittest discover -s plugins/dynamics-fno-xpp/tests` (109 tests, standard library only; 0.1.0's ran on Linux and on Windows with Python 3.13). Validate with `claude plugin validate plugins/dynamics-fno-xpp --strict` and `claude plugin validate .` from the repo root. `scripts/xpp_xml_facts.json` is data from a 10.0.46 survey; refresh it when the platform moves.
+Run the tests: `python3 -m unittest discover -s plugins/dynamics-fno-xpp/tests` (121 tests, standard library only; 0.1.0's ran on Linux and on Windows with Python 3.13). Validate with `claude plugin validate plugins/dynamics-fno-xpp --strict` and `claude plugin validate .` from the repo root. `scripts/xpp_xml_facts.json` is data from a 10.0.46 survey; refresh it when the platform moves.
 
 MIT. See `LICENSE`.

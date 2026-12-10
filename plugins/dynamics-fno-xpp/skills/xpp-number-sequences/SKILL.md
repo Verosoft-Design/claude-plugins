@@ -57,7 +57,7 @@ workOrder.WorkOrderId = NumberSeq::newGetNum(TAGParameters::numRefTAGWorkOrderId
 ```
 
 - **Forms:** use `NumberSeqFormHandler` (declared on the form, created with `NumberSeqFormHandler::newForm(<ref>.NumberSequenceId, element, <datasource>_DS, fieldNum(...))`, with `formMethodDataSourceCreatePre`/`formMethodDataSourceCreate` around `super()` in the data source's `create`, `formMethodDataSourceDelete` in `delete` and `formMethodDataSourceWrite` in `write`); compare with a standard F&O form that uses one before copying. [AX 2012 framework]
-- **APIs and data management:** OData and DMF don't run form code. If a caller may leave the number empty, assign it where every path passes (the table's `insert()`, or the entity's insert), only when the field is empty. Decide whether callers may send their own number (BC's *Manual Nos.*) and test both.
+- **APIs and data management:** OData and DMF don't run form code. OData runs the entity's `validateWrite` (mandatory fields, entity key) **before** `insert()`, so a number assigned only in `insert()` comes too late for a caller that leaves it empty. Assign it, only when the field is empty, in the entity's `defaultRow` (OData calls it after setting the request's values and before `validateWrite`), and keep the same check in the table's `insert()` for X++ callers. Not in `initValue`: that runs before the request's values are mapped, so it would take a number even when the caller sends one. Decide whether callers may send their own number (BC's *Manual Nos.*) and add contract cases for both: create without the number, create with one. *Unverified on an environment: the contract tests decide.* [Defaults] [OData]
 
 ## 4. Choose the setup
 
@@ -82,6 +82,8 @@ A SysTest that inserts a record without a number and checks one was assigned, an
 
 ## References (read 2026-12-10)
 
+- [Defaults] Validations, default values, and unmapped fields (Learn): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/validations-defaults-unmapped-fields
+- [OData] Open Data Protocol, validate methods in call order (Learn): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/odata
 - [Overview] Number sequences overview (Learn, 2026-03-10): https://learn.microsoft.com/dynamics365/fin-ops-core/fin-ops/organization-administration/number-sequence-overview
 - [Scope extension] Extend the scope of number sequences (Learn, 2026-03-27): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/extensibility/extend-number-sequence-scope
 - [AX 2012 framework] Number sequence framework (AX 2012, archived; the only Learn walkthrough of a new module): https://learn.microsoft.com/previous-versions/dynamicsax-2012/developer/number-sequence-framework

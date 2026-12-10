@@ -8,7 +8,7 @@ argument-hint: "[text to label, or language to add]"
 
 Every user-visible string is a **label ID** (`@TAGLabels:WorkOrder`), never literal text: properties such as `Label`, `HelpText`, `Caption`, menu item labels and enum value labels, plus messages in X++ (`error("@TAGLabels:WorkOrderClosed")`). xppbp reports literal text as `BPErrorLabelIsText` / `BPErrorHelpIsText`. [AOT properties] [phase-1 run]
 
-**What Learn covers, and what it doesn't.** Learn's current F&O pages document label *properties* and reading labels through the REST metadata service, but no longer document label files, the label editor or the Translation Service (that page, part of Lifecycle Services, now redirects to the Finance landing page; LCS closed in November 2026). The file layout and tools below come from this plugin's own runs on F&O 10.0.46 and from the d365fo MCP. Open an existing `AxLabelFile` in the repo before trusting any of it.
+**What Learn covers, and what it doesn't.** Learn's current F&O pages document label *properties* and reading labels through the REST metadata service, but no longer document label files, the label editor or the Translation Service (that page, part of Lifecycle Services, now redirects to the Finance landing page). The file layout and tools below come from this plugin's own runs on F&O 10.0.46 and from the d365fo MCP. Open an existing `AxLabelFile` in the repo before trusting any of it.
 
 ## 1. Where labels live
 
@@ -28,7 +28,7 @@ Every user-visible string is a **label ID** (`@TAGLabels:WorkOrder`), never lite
 
 - **One file per language** inside the label file. Adding a language = adding that language's resource file with the same IDs, then translating. Learn doesn't say what the client shows for an ID missing from one language, so fill every language.
 - Keep IDs identical across languages; never translate the ID.
-- Translation tooling: Microsoft's Dynamics 365 Translation Service was an LCS tool and its Learn page is gone. Until there's a documented replacement, translate the label text files directly (in a pull request a translator can review), or export/import with your own tooling. Report this as a gap rather than inventing a service.
+- Translation tooling: Microsoft's Dynamics 365 Translation Service was an LCS tool and its Learn page is gone; we don't use LCS anyway (we develop on UDE). Until there's a documented replacement, translate the label text files directly (in a pull request a translator can review), or export/import with your own tooling. Report this as a gap rather than inventing a service.
 - **Check a translation on an environment** with the REST metadata service: `GET https://<environment>/Metadata/Labels(Id='@TAGLabels:WorkOrder',Language='fr')` returns the compiled text. [Endpoints]
 
 ## 4. Porting Business Central captions

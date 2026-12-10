@@ -51,7 +51,7 @@ Two separate mechanisms: [Retry]
 
 | Retry | Set where | Retries on |
 | --- | --- | --- |
-| *Maximum retries* on the batch task | Batch job > Batch task details, or `batchInfo().parmRetriesOnFailure(n)` / `BatchHeader` for runtime tasks | any error or batch server restart |
+| *Maximum retries* on the batch task | Batch job > Batch task details; in code `batchInfo().parmRetriesOnFailure(n)` or `BatchHeader.parmRetriesOnFailure(n)` (the header wins). **Runtime tasks: Learn contradicts itself.** It says setting the retry count on a runtime task isn't supported and the platform overrides it to 0, then shows this code for runtime jobs. Treat it as unverified, and don't rely on it for runtime tasks | any error or batch server restart |
 | Retryable / idempotent class | `implements BatchRetryable` with `isRetryable()` (10.0.18+), or `batchInfo().parmIdempotent(true)`; admins override in *System administration > Setup > Batch class configuration overrides* | SQL transient connection errors, with back-off from 5 s to 5 min |
 
 - Mark a class retryable **only when running it twice is safe**: check the state before changing it, or record progress in a table.

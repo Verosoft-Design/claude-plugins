@@ -34,8 +34,10 @@ Field names: conceptual, no prefixes, no underscores, no abbreviations; foreign-
 ## 2. Keys
 
 - **Entity key** (*Keys > EntityKey*): every OData call must supply all its fields. [OData] [Build]
-- Microsoft's guidance: consumers address an entity by its **natural key**, never by an implementation-specific surrogate key such as RecId. [Design]
-- **Matching a GUID-keyed API** (Business Central API pages use `id` = `SystemId`): give the table a GUID field with a unique index (alternate key), set it once on insert (`newGuid()`), never change it, and make it the entity key. This is a deliberate public identifier, not RecId; record the decision in the model's docs. Check the generated `$metadata` `<Key>` to see exactly which properties OData requires (company entities add `dataAreaId`, see below). *Not in Learn as a pattern: confirm with the contract tests.*
+- Microsoft's guidance: consumers address an entity by its **natural key**, never by an implementation-specific key such as a surrogate key the entity generates. [Design]
+- **Matching a GUID-keyed API** (Business Central API pages use `id` = `SystemId`): give the table a GUID field with a unique index (alternate key), never change it, and make it the entity key. **This departs from Learn's guidance** that consumers use the natural key and never a key the entity generates [Design]; we accept that because the existing clients already address every record by `id`, and the contract must not change. Record the decision in the model's docs.
+  - **Default it in the table's `initValue()`** (`if (!this.Id) { this.Id = newGuid(); }`): table `initValue` runs on every entity insert path, before the request's values are mapped, so a client that omits `id` (as BC clients do) still passes the entity's `validateWrite`, which runs before `insert()`. Keep the same line in `insert()` for X++ code that skips `initValue`. [Validations] [OData]
+  - Check the generated `$metadata` `<Key>` to see exactly which properties OData requires (company entities add `dataAreaId`, see below). Add contract cases "create without `id`" and "create with `id`". *Not on Learn as a pattern and not yet run on an environment: the contract tests decide.*
 - Don't put RecId values in payloads; business events forbid them too. [Events dev]
 
 ## 3. Company: `dataAreaId` and `cross-company`

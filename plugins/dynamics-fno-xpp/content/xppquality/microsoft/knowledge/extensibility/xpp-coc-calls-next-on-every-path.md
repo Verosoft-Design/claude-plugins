@@ -15,12 +15,13 @@ AppChecker's `callsnext` rule reports extension methods where not all paths call
 
 ## Best Practice
 
-Call `next` exactly once, at the top level of the method, before or after your logic. If behaviour must change conditionally, change the inputs or the result around `next`, never skip it.
+Call `next` exactly once, on every path, before or after your logic. If behaviour must change conditionally, change the inputs or the result around `next`, never skip it. Since Platform update 21, `next` may sit inside `try`/`catch`/`finally` for exception handling and clean-up. The one exception to "always call `next`" is a method marked `[Replaceable]`: its wrappers may break the chain, though only conditionally.
 
 ## Anti Pattern
 
-`if (cond) { return; } next validateWrite();`, or `next` only inside a `try`.
+`if (cond) { return; } next validateWrite();`, or `next` called only inside an `if`.
 
 ## Source
 
+- Microsoft Learn, *Class extension - Method wrapping and Chain of Command*: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/extensibility/method-wrapping-coc (read 2026-12-10). Paraphrased; CC BY 4.0.
 - microsoft/Dynamics365FO-AppChecker `rules/X++/callsnext.xq` at commit `07124ead370a3da60a1065852d6737d3aee78fe1` (2025-06-23). MIT, Copyright (c) Microsoft Corporation. Described, not copied.

@@ -27,16 +27,18 @@ A profile per environment, outside the public repo or with values from environme
 
 | Setting | Business Central | F&O |
 | --- | --- | --- |
-| Base URL | `https://api.businesscentral.dynamics.com/v2.0/<environment>/api/<publisher>/<group>/<version>/` | `https://<environment>/data/` |
+| Base URL | `https://api.businesscentral.dynamics.com/v2.0/<environment>/api/<publisher>/<group>/<version>/`; Learn also lists a direct-tenant form, `…/v2.0/<tenant domain>/<environment>/api/…`. Learn's service-to-service sample uses the first form and names the tenant only in the token request | `https://<environment>/data/` |
 | Auth | OAuth 2.0 against the BC API; service-to-service with a Microsoft Entra app needs no user licence | OAuth 2.0, resource = environment URL **without trailing slash**; the Entra app registered in *Microsoft Entra applications* with a service account user |
 | Company | path segment `companies(<company id>)/` | `cross-company=true` plus `$filter=dataAreaId eq '<company>'` on reads; `dataAreaId` in the body on create |
 | Entity URL | `…/companies(<id>)/<entitySetName>(<id>)` | `/data/<PublicCollectionName>(<key fields>)`, every key field the entity declares (company entities include `dataAreaId`): read `$metadata` |
 | Bound action | `POST …/<set>(<id>)/Microsoft.NAV.<action>` | `POST /data/<set>(<keys>)/Microsoft.Dynamics.DataEntities.<action>` |
 | Custom operation | OData V4 unbound action or SOAP codeunit | `POST /api/services/<group>/<service>/<operation>` with a JSON body |
 | Enum in `$filter` | per BC's OData rules | `Microsoft.Dynamics.DataEntities.<Enum>'<Member>'`, `eq`/`ne` only |
+| `$filter` functions | `contains`, `startswith` and the other OData functions BC supports | no functions: "contains" is a wildcard, `Field eq '*text*'`; `in` and `has` aren't supported. Translate in the adapter, or keep the client's filters to `eq`/`ne`/`gt`/`lt`/`and`/`or` |
+| `$expand` | per BC's OData rules | first level only: no nested `$expand` |
 | Events | webhook subscription with handshake | business event or data event to an endpoint the test owns |
 
-Each difference in this table lives in **one adapter** per target. Test cases never contain URLs, namespaces or company syntax. [BC endpoints] [BC custom API] [BC bound actions] [F&O OData] [F&O custom services] [F&O endpoints]
+Each difference in this table lives in **one adapter** per target. Test cases never contain URLs, namespaces or company syntax. [BC endpoints] [BC S2S] [BC custom API] [BC bound actions] [F&O OData] [F&O custom services] [F&O endpoints]
 
 ## 3. What each case asserts
 
@@ -44,7 +46,8 @@ For every entity in the contract:
 
 1. **Metadata:** entity type and set exist with the contract's names; key properties; every contract field exists with the same name, case and type; enum members match the contract's wire values; bound actions exist.
 2. **Read:** list with `$top`, `$select`, `$filter` on the fields the client filters on, `$orderby`; get by key; a missing key returns 404 on both.
-3. **Create:** minimal valid body → 201; generated fields (`id`, numbers, timestamps) come back; a body missing a mandatory field fails on both, and the error the client shows is usable on both.
+3. **Create:** minimal valid body → 201; generated fields (`id`, numbers, timestamps) come back; a body **without `id`** and a body **without the number** still create the record and return both (F&O assigns them before `validateWrite`, see `xpp-data-entities` and `xpp-number-sequences`); a body missing a mandatory field fails on both, and the error the client shows is usable on both.
+   - **Dependent fields:** for every field whose BC `OnValidate` sets other fields, write it through the API and check those fields were set. F&O's OData never calls `modifiedField` (`al-to-xpp-porting`).
 4. **Update:** `PATCH` with the `@odata.etag` the read returned (`If-Match`); a stale ETag is rejected on both.
 5. **Delete**, if the client deletes.
 6. **Actions and services:** same inputs, same observable result (state change, response shape). For services, compare the JSON response key by key against the contract.
@@ -76,6 +79,7 @@ Report: targets, contract version, cases run/passed/failed per target, and every
 ## References (Microsoft Learn, read 2026-12-10)
 
 - [BC endpoints] API endpoints for Business Central: https://learn.microsoft.com/dynamics365/business-central/dev-itpro/api-reference/v2.0/endpoints-apis-for-dynamics
+- [BC S2S] Using service-to-service authentication: https://learn.microsoft.com/dynamics365/business-central/dev-itpro/administration/automation-apis-using-s2s-authentication
 - [BC custom API] Develop a custom API: https://learn.microsoft.com/dynamics365/business-central/dev-itpro/developer/devenv-develop-custom-api
 - [BC bound actions] OData V4 bound actions: https://learn.microsoft.com/dynamics365/business-central/dev-itpro/developer/devenv-creating-and-interacting-with-odatav4-bound-action
 - BC web service authentication: https://learn.microsoft.com/dynamics365/business-central/dev-itpro/webservices/web-services-authentication
