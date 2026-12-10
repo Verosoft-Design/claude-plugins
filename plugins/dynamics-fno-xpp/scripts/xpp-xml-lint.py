@@ -36,7 +36,8 @@ breaks a build or the metadata reader before you ever reach Visual Studio:
   XPP018 warning  select statement with `order by` after `where`
   XPP019 error    refers to an object whose name starts with a denied prefix, ignoring case
                   (default EntAsset: Microsoft's Asset Management); set denyPrefixes in
-                  .fno-xpp.json. Comments and plain X++ string literals don't count; label IDs do
+                  .fno-xpp.json. Comments and plain X++ string literals don't count; label IDs
+                  and names passed to tableName2Id, className2Id or new MenuFunction do
   XPP020 error    public data entity whose PublicEntityName or PublicCollectionName isn't in the
                   API contract, or isn't the pair the contract gives (only when a contract is
                   configured; see fno_config.py); a warning when the contract can't be read
@@ -86,6 +87,8 @@ XPP_KEYWORDS = sorted(
 
 CDATA_RE = re.compile(r"<!\[CDATA\[.*?\]\]>", re.DOTALL)
 XML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+# A string literal right after one of these names an object, so XPP019 reads it.
+NAME_ARGUMENT_RE = re.compile(r"(?:\btableName2Id|\bclassName2Id|\bnew\s+MenuFunction)\s*\(\s*\Z", re.IGNORECASE)
 # X++ lets an attribute drop its "Attribute" suffix: [SysODataAction("x", true)] is the same.
 ODATA_ACTION_RE = re.compile(r"\bSysODataAction(?:Attribute)?\s*\(\s*([\"'])(.+?)\1", re.IGNORECASE)
 BAD_CDATA_RE = re.compile(r"<!\[CDATA(?!\[)")
@@ -127,18 +130,35 @@ def blank_cdata(raw: str) -> str:
 
 def blank_xpp_comments(src: str, strings: bool = False) -> str:
     """Blank // and /* */ comments in X++ source; keep line numbers. With `strings`, also blank
-    the text of string literals, except label IDs ("@File:Id"), which name a label file."""
+    the text of string literals, except label IDs ("@File:Id"), which name a label file, and
+    names passed to tableName2Id, className2Id or new MenuFunction, which name objects."""
     out, i, n = [], 0, len(src)
     while i < n:
         c = src[i]
-        if c in "\"'":
+        verbatim = c == "@" and src[i + 1 : i + 2] in ("\"", "'")
+        if c in "\"'" or verbatim:
+            # @"..." spans lines, a backslash in it is plain text (@"C:\temp\"), and a doubled
+            # quote stays inside it. Other literals end at the line and take \ escapes.
+            start = i
+            if verbatim:
+                i += 1
+                c = src[i]
             j = i + 1
-            while j < n and src[j] != c and src[j] != "\n":
-                j += 2 if src[j] == "\\" else 1
-            literal = src[i : j + 1]
-            if strings and not literal[1:2] == "@":
+            while j < n:
+                if verbatim:
+                    if src[j] == c and src[j + 1 : j + 2] == c:
+                        j += 2
+                        continue
+                    if src[j] == c:
+                        break
+                elif src[j] in (c, "\n"):
+                    break
+                j += 2 if src[j] == "\\" and not verbatim else 1
+            prefix, literal = src[start:i], src[i : j + 1]
+            keep = literal[1:2] == "@" or NAME_ARGUMENT_RE.search(src, max(0, start - 80), start)
+            if strings and not keep:
                 literal = c + re.sub(r"[^\n]", " ", literal[1:-1]) + literal[-1:]
-            out.append(literal)
+            out.append(prefix + literal)
             i = j + 1
         elif src.startswith("//", i):
             j = src.find("\n", i)

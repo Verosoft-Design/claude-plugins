@@ -238,6 +238,25 @@ class DenyListTests(TempTest):
         found = self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', source('str s = "@EntAssetLabels:Foo";')))
         self.assertEqual(len(found), 1, found)
 
+    def test_names_passed_to_lookup_functions_kept(self):
+        # A string handed to tableName2Id, className2Id or new MenuFunction names an object.
+        for code, name in (('TableId t = tableName2Id("EntAssetObjectTable");', 'EntAssetObjectTable'),
+                           ("ClassId c = className2Id( 'EntAssetWorkOrderService' );", 'EntAssetWorkOrderService'),
+                           ('MenuFunction m = new  MenuFunction("EntAssetWorkOrder", MenuItemType::Display);', 'EntAssetWorkOrder')):
+            with self.subTest(code=code):
+                found = self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', source(code)))
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(name, found[0])
+
+    def test_verbatim_string_ends_at_its_quote(self):
+        # In @"..." a backslash is plain text, so the reference after the path is code.
+        found = self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', source('str p = @"C:\\temp\\"; EntAssetObjectTable o;')))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('EntAssetObjectTable', found[0])
+        # A verbatim string may span lines and hold a doubled quote; its text is still blanked.
+        body = source('str q = @"first ""EntAssetObjectTable""\nEntAssetWorkOrderTable"; CTOWidget w;')
+        self.assertEqual(self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', body)), [])
+
     def test_unreadable_settings_get_their_own_code(self):
         # A file copied with // comments isn't JSON: report it as XPP000, not as a deny-list hit.
         write(self.root / '.fno-xpp.json', '{\n  "denyPrefixes": [],   // off\n  "contract": "c.json"\n}')

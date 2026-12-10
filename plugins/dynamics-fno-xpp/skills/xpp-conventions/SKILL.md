@@ -62,7 +62,7 @@ Repository settings live in `.fno-xpp.json` (the nearest one walking up from the
 | XPP016 | warning | CoC wrapper with a default parameter value |
 | XPP017 | error | reserved word as a variable or parameter name |
 | XPP018 | warning | `order by` after `where` in a select |
-| XPP019 | error | name starts with a denied prefix, ignoring case (default `EntAsset`, Microsoft's Asset Management); comments and plain string literals don't count, label IDs do |
+| XPP019 | error | name starts with a denied prefix, ignoring case (default `EntAsset`, Microsoft's Asset Management); comments and plain string literals don't count; label IDs and names passed to `tableName2Id`, `className2Id` or `new MenuFunction` do |
 | XPP020 | error/warning | public data entity name or collection name not in the API contract, or not the pair the contract gives; warning when the contract can't be read |
 | XPP021 | warning | OData action (`[SysODataAction]` or `[SysODataActionAttribute]`) that isn't this entity's in the API contract |
 
