@@ -34,7 +34,7 @@ A profile per environment, outside the public repo or with values from environme
 | Bound action | `POST …/<set>(<id>)/Microsoft.NAV.<action>` | `POST /data/<set>(<keys>)/Microsoft.Dynamics.DataEntities.<action>` |
 | Custom operation | OData V4 unbound action or SOAP codeunit | `POST /api/services/<group>/<service>/<operation>` with a JSON body |
 | Enum in `$filter` | per BC's OData rules | `Microsoft.Dynamics.DataEntities.<Enum>'<Member>'`, `eq`/`ne` only |
-| `$filter` functions | `contains`, `startswith` and the other OData functions BC supports | no functions: "contains" is a wildcard, `Field eq '*text*'`; `in` and `has` aren't supported. Translate in the adapter, or keep the client's filters to `eq`/`ne`/`gt`/`lt`/`and`/`or` |
+| `$filter` functions | `contains`, `startswith` and the other OData functions BC supports | no functions: "contains" is a wildcard, `Field eq '*text*'`; `in` and `has` aren't supported. Translate in the adapter, or keep the client's filters to `eq`/`ne`/`gt`/`ge`/`lt`/`le`/`and`/`or`/`not` |
 | `$expand` | per BC's OData rules | first level only: no nested `$expand` |
 | Events | webhook subscription with handshake | business event or data event to an endpoint the test owns |
 

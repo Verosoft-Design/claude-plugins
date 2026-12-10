@@ -106,6 +106,6 @@ Process discipline (brainstorming, plans, TDD, debugging, verification) comes fr
 
 ## Maintaining
 
-Run the tests: `python3 -m unittest discover -s plugins/dynamics-fno-xpp/tests` (121 tests, standard library only; 0.1.0's ran on Linux and on Windows with Python 3.13). Validate with `claude plugin validate plugins/dynamics-fno-xpp --strict` and `claude plugin validate .` from the repo root. `scripts/xpp_xml_facts.json` is data from a 10.0.46 survey; refresh it when the platform moves.
+Run the tests: `python3 -m unittest discover -s plugins/dynamics-fno-xpp/tests` (132 tests, standard library only; 0.1.0's ran on Linux and on Windows with Python 3.13). The 9 tests of `ude-provision.ps1` need PowerShell (`pwsh` or `powershell` on PATH, or its path in `FNO_PWSH`) and are skipped without it; they run the script against a stand-in pac and a stand-in admin module, never a tenant. Validate with `claude plugin validate plugins/dynamics-fno-xpp --strict` and `claude plugin validate .` from the repo root. `scripts/xpp_xml_facts.json` is data from a 10.0.46 survey; refresh it when the platform moves.
 
 MIT. See `LICENSE`.

@@ -26,10 +26,10 @@ Phase 0 of building a product as its own F&O model, with the same API its Busine
   - `xpp-review`: a review over 8 domains with lint and xppbp output as evidence, findings in BCQuality's report schema;
   - `fno-contract-tests`: a generic API contract suite, one adapter per target (BC, F&O);
   - `fno-ude` (`/fno-ude`): layout, capacity check, one-time provisioning, per-lane accounts, `pac auth` profiles and Visual Studio metadata configurations.
-- **`scripts/ude-provision.ps1`:** for a Power Platform admin, once. Windows PowerShell 5.1; pac CLI or the PowerShell admin module; dry run by default, `-Apply` to create. No default template: the dry run lists the `D365_FinOps_*` templates the tenant offers and stops if `-Template` isn't one of them. Checks capacity (1 GB operations and 1 GB Dataverse database per environment, from numbers the admin reads in the admin center) and every environment in the tenant by name and domain: it reuses a lane's environment only if it's a Sandbox with the expected domain and finance and operations apps, and stops on a half-made one, so a rerun after a timeout never creates a second environment (`-ReuseExisting` overrides, per lane). Waits up to `-WaitMinutes` (default 180) per create, checks the domain afterwards, keeps pac's stderr out of PowerShell's error stream, assigns each lane's developer, and merges the lanes into `%LOCALAPPDATA%\fno-ude\ude-lanes.json`, refusing a path inside a git work tree unless it's ignored. Tested against a stand-in `pac` under PowerShell 7, not against a tenant or under Windows PowerShell 5.1.
+- **`scripts/ude-provision.ps1`:** for a Power Platform admin, once. Windows PowerShell 5.1; pac CLI or the PowerShell admin module; dry run by default, `-Apply` to create. No default template: the dry run lists the `D365_FinOps_*` templates the tenant offers and stops if `-Template` isn't one of them. Checks capacity (1 GB operations and 1 GB Dataverse database per environment, from numbers the admin reads in the admin center) and every environment in the tenant by name and domain: it reuses a lane's environment without asking only if it's a Sandbox with the expected domain and finance and operations apps that its lanes file recorded for that lane (no listing shows whether developer tools are on), and stops on a half-made one, so a rerun after a timeout never creates a second environment (`-ReuseExisting` overrides, per lane). Waits up to `-WaitMinutes` (default 180) per create (`--max-async-wait-time`, or `-TimeoutInMinutes` with the module), asks for the domain with both tools and checks it afterwards (a URL it can't read is reported as unknown, not as a suffix), treats the module's returned error and timeout objects as failures, keeps pac's stderr out of PowerShell's error stream, assigns each lane's developer, and merges the lanes into `%LOCALAPPDATA%\fno-ude\ude-lanes.json`, refusing a path inside a git work tree unless it's ignored. `tests/test_ude_provision.py` runs it against a stand-in `pac` and a stand-in module shaped like module 2.0.220's output, under PowerShell 7; not against a tenant or under Windows PowerShell 5.1.
 - **Lint XPP000 and XPP019–XPP021** with repository settings in `.fno-xpp.json` (`scripts/fno_config.py`; plain JSON, found up to the repository root, a `.git` folder or file):
   - XPP000 (warning): the settings file can't be read or has a wrong value;
-  - XPP019 (error): a name starting with a denied prefix (default `EntAsset`), ignoring case; comments and plain string literals don't count, label IDs do; files in Microsoft packages aren't flagged;
+  - XPP019 (error): a name starting with a denied prefix (default `EntAsset`), ignoring case; comments and plain string literals don't count; label IDs and names passed to `tableName2Id`, `className2Id` or `new MenuFunction` do; `@"..."` strings are read as verbatim; files in Microsoft packages aren't flagged;
   - XPP020 (error): a public data entity whose `PublicEntityName` or `PublicCollectionName` isn't in the contract, or isn't the pair the contract gives; a warning when the contract can't be read;
   - XPP021 (warning): an OData action (`[SysODataAction]` or `[SysODataActionAttribute]`) that the contract doesn't give this entity;
   - the contract is JSON (`reference/api-contract.example.json`) or a saved OData `$metadata`; `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file.
@@ -39,7 +39,7 @@ Phase 0 of building a product as its own F&O model, with the same API its Busine
 
 - Examples in the conventions skills and `reference/xpp-core.md` use `CustTable` instead of Asset Management objects. The Asset Management sections of `reference/` are marked legacy.
 - `xpp-feedback-loops` and `fno-vm-setup` point to `fno-ude` for environments.
-- Tests: 121 (from 85).
+- Tests: 132 (from 85); the 9 for `ude-provision.ps1` need PowerShell and are skipped without it.
 
 ### Still "verified: pending"
 
@@ -56,6 +56,9 @@ Build, deploy, database sync, SysTest and the UI loop, on UDE as on the VM. Anot
 - Learn contradicts itself on retry counts for runtime batch tasks (unsupported and reset to 0, then shown in code); `xpp-batch-jobs` marks it unverified.
 - How to write the `SysSetupConfigAttribute` version argument (Learn describes it but shows no example).
 - What *Is Disabled* means in `pac admin list-app-templates`, and the fields of `pac admin list --json`; the provisioning script reads them defensively.
+- Whether an environment has developer tools on: neither `pac admin list` nor `Get-AdminPowerAppEnvironment` documents it, so the script reuses an environment without asking only when its own lanes file recorded it.
+- What `New-AdminPowerAppEnvironment` returns on an error or a timeout, and where its objects keep the URL: read from the module's source (2.0.220).
+- How X++ `@"..."` strings treat backslashes: Learn says only that `@` lets a string span lines. The lint reads them as verbatim (no escapes, `""` for a quote), the way paths like `@"C:\temp\"` are written.
 - The `MicrosoftDocs/dynamics-365-unified-operations-public` repository returned 404 on 2026-12-10, so pages were read live on Learn and paraphrased, not vendored.
 
 ## 0.1.0 — 2026-10-29
