@@ -373,9 +373,9 @@ class FakePowerPlatform(http.server.ThreadingHTTPServer):
         if method == 'GET' and path == '/licensing/tenantCapacity':
             return 200, {'licenseModelType': 'StorageDriven',
                          'capacitySummary': {'finOpsStatusMessage': 'Finance and Operations reporting is in preview.'},
-                         'tenantCapacities': [capacity_row('Database', 356615.4, 50571.3), capacity_row('File', 7057614.8, 239457.5),
-                                              capacity_row('FinOpsDatabase', self.finops_total, 19462.8,
-                                                           'Available' if self.finops_total > 19462.8 else 'NotAvailable')]}
+                         'tenantCapacities': [capacity_row('Database', 400000.0, 50000.0), capacity_row('File', 7000000.0, 250000.0),
+                                              capacity_row('FinOpsDatabase', self.finops_total, 20992.0,
+                                                           'Available' if self.finops_total > 20992.0 else 'NotAvailable')]}
         if method == 'POST' and path == '/environmentmanagement/provisioning/environments':
             meta = body['linkedEnvironmentMetadata']
             self.environments.append(api_env(len(self.environments) + 1, body['displayName'], meta['domainName'], fno=self.create_fno))
@@ -449,7 +449,7 @@ class UdeProvisionApiTests(unittest.TestCase):
         self.assertIn('D365_FinOps_SCM  Supply Chain Management (disabled: DynamicsEntitlementMissing)', out)
         self.assertNotIn('D365_CDSSampleApp', out)
         self.assertIn('2 environment(s); 1 with finance and operations apps.', out)
-        self.assertIn('Operations database capacity: -19.01 GB available, 1 GB needed.', out)
+        self.assertIn('Operations database capacity: -20.5 GB available, 1 GB needed.', out)
         self.assertIn('reporting is in preview', out)
         self.assertEqual(self.posts(), [])
         self.assertTrue(any('page=2' in c['query'] for c in self.server.calls), 'nextLink not followed')
@@ -462,7 +462,7 @@ class UdeProvisionApiTests(unittest.TestCase):
         self.server.finops_total = 0.0
         r, out = self.run_api('-AvailableOperationsDbGB', '20')
         self.assertEqual(r.returncode, 0, out)
-        self.assertIn('-AvailableOperationsDbGB 20 given: it replaces what the API reports (-19.01 GB)', out)
+        self.assertIn('-AvailableOperationsDbGB 20 given: it replaces what the API reports (-20.5 GB)', out)
 
     def test_creates_sandbox_with_dev_tools_and_records_it(self):
         r, out = self.run_api('-Apply')
