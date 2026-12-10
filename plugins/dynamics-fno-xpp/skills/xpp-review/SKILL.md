@@ -58,7 +58,7 @@ After the domain passes, look across them, for this repo's own rules:
 - **Security coverage:** each new menu item, public entity and service operation reaches a role (`xpp-security`).
 - **Labels:** no literal user-visible text (`xpp-labels`).
 - **Own objects only:** nothing on the deny-list, no edits to Microsoft packages.
-- **Loops:** the change was built, synced and tested, or the report says it wasn't (`xpp-feedback-loops`; build, sync, SysTest and UI are **verified: pending**).
+- **Loops:** the change was built, synced and tested, or the report says it wasn't (`xpp-feedback-loops`; build, sync, SysTest, UI and OData are verified on a 10.0.46 dev VM, not yet on UDE).
 
 Reuse a domain finding when it already covers the point; otherwise add an agent finding.
 

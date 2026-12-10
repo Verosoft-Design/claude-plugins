@@ -83,7 +83,7 @@ A BC job queue entry runs a codeunit or report on a schedule. In F&O: the codeun
 
 ## 8. Verify
 
-`xpp-write-test` for the service method (call it directly with a contract; no batch server needed), then build and run it from the menu item in the UI loop. Build, SysTest and UI loops are **verified: pending**.
+`xpp-write-test` for the service method (call it directly with a contract; no batch server needed), then build and run it from the menu item in the UI loop. The build, SysTest and UI loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); this batch check hasn't been run.
 
 ## References (read 2026-12-10)
 

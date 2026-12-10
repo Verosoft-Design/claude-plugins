@@ -81,3 +81,4 @@ Its data (`scripts/xpp_xml_facts.json`) comes from 143,603 standard XML files on
 | Build errors and fixes | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-errors.md` |
 | Asset Management tables and joins (legacy: TAG doesn't use them, XPP019) | `${CLAUDE_PLUGIN_ROOT}/reference/asset-management.md` |
 | The d365fo MCP: tools, quirks, d365fo.tools equivalents | `${CLAUDE_PLUGIN_ROOT}/reference/d365fo-mcp.md` |
+| Dev-only SysTest runner inside the AOS | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-systest-runner.md` |

@@ -45,7 +45,7 @@ Bring the BC translations across: the target text of each XLIFF unit goes to the
 ## 5. Verify
 
 - Lint and BP: no `BPErrorLabelIsText`; every `@<FileId>:` reference uses an existing label file ID.
-- Build (compiles labels), then open the form as a user whose language is each shipped language in the UI loop, or call the metadata service above. Build and UI loops are **verified: pending**.
+- Build (compiles labels), then open the form as a user whose language is each shipped language in the UI loop, or call the metadata service above. The build and UI loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); a check per shipped language hasn't been run.
 
 ## References (read 2026-12-10)
 

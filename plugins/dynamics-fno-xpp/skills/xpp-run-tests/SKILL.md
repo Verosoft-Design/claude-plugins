@@ -1,38 +1,48 @@
 ---
 name: xpp-run-tests
-description: Run X++ SysTest classes on the Dynamics 365 F&O dev VM with SysTestConsole and report pass/fail per test method. Use for the red and green steps of TDD, to reproduce a bug with a failing test, and as verification evidence before claiming X++ work is done. Needs a built model.
+description: Run X++ SysTest classes inside the Dynamics 365 F&O AOS through a dev-only JSON runner service and report pass/fail per test method (verified on a 10.0.46 dev VM, where SysTestConsole crashes). Use for the red and green steps of TDD, to reproduce a bug with a failing test, and as verification evidence before claiming X++ work is done. Needs a build loaded in the AOS.
 argument-hint: "[test class,...]"
 ---
 
 # Run SysTest classes
 
-**Status: verified: pending.** On F&O 10.0.46 the runner is `<PLD>\Bin\SysTestConsole.17.0.exe`. Its `/?` help was read on 2026-10-29; no test has been run. Report the first run's command, duration, admin needs and result format, and fix this skill.
+**Status: verified on a 10.0.46 dev VM** (platform 7.0.7778.29, 2026-12-10) with the **in-AOS runner**: a dev-only custom service that runs the named classes with `SysTestRunner` inside the AOS. **3–4 s for 8 tests**, and it went red with the real message when a test broke. `SysTestConsole.17.0.exe` does not run on that VM (section 3). On UDE the runner should work the same way once the test module is deployed (`fno-ude`); not run there yet.
 
-Never report tests as passing without a run. No VM, a model that can't be built (someone else's uncommitted work), or no SysTest class means the status is "not run".
+Never report tests as passing without a run. No environment, a module that can't be built (someone else's uncommitted work), or no SysTest class means the status is "not run".
 
 ## 0. Before running
 
-1. **Build first** (`xpp-build`), with `restartAos: true` if the test touches code the AOS has loaded. A test runs the compiled code, not the XML.
-2. **A real test class:** it extends `SysTestCase` (see `xpp-write-test`). TAG had no SysTest class on 2026-10-29; `TAGEnumTest` is a plain job with a `main` method, not a test.
+1. **Build, sync if tables changed, and recycle the AOS** (`xpp-build`, `xpp-db-sync`). The runner runs what the AOS has loaded; it answers 12 s after the recycle (it doesn't wait for OData's `$metadata`).
+2. **A real test class:** it extends `SysTestCase` (see `xpp-write-test`), carries your prefix and ends in `Test`.
+3. **The runner is deployed:** `${CLAUDE_PLUGIN_ROOT}/reference/xpp-systest-runner.md` has the service class, the listener, the service and the service group. It lives in a test-only module with the tests, never in a deployable package. The caller must be a system administrator.
 
 ## 1. Run
 
-The MCP's `run_systest_class` (1.21.0) looks only for `SysTestConsole.exe` and `SysTestRunner.exe`, so on 10.0.46 it reports "Neither … found". Call the console directly:
-
-```powershell
-$pld = 'J:\AosService\PackagesLocalDirectory'   # the VM's PLD
-$out = "$env:TEMP\systest-TAGWidgetTest.xml"
-& "$pld\Bin\SysTestConsole.17.0.exe" /test:TAGWidgetTest /xml:$out /unattended
+```sh
+token="$(az account get-access-token --resource "$FNO_URL" --query accessToken -o tsv)"   # never print it
+printf '{"testClasses":"%s"}' TAGWidgetTest,TAGOtherTest > body.json
+curl -sS -X POST "$FNO_URL/api/services/TAGDevServices/TestRunner/RunTests" \
+  -H @<(printf 'Authorization: Bearer %s\nContent-Type: application/json\n' "$token") --data @body.json
 ```
 
-- `/test:` takes one or more classes, comma-separated. There is no per-method filter; put a method you iterate on in its own small class while you work.
-- `/unattended` skips the interactive prompt. The MCP's authors found it works although `/?` documents it only with `/devfabric`; confirm on the first run.
-- Other switches from `/?`: `/granularity:UnitTest|ScenarioTest`, `/htmlsummary:<file>`, `/traceFile:<file>`, `/cit` (all check-in tests). The default mode runs tests against the local AOS database.
+- The az CLI's delegated token for a user who is a system administrator in F&O works; no app registration is needed on a dev environment. (`xpp-custom-services` has the auth for anything else.)
+- `testClasses` takes one or more classes, comma-separated. There is no per-method filter; put a method you iterate on in its own small class while you work.
+- The reply is a JSON string holding `{"<class>": {"passed", "failed", "tests": [{"test", "outcome", "ms", "message"}]}}`: parse it twice.
 
 ## 2. Report
 
-Parse the `/xml:` file: per method, pass/fail and the failure message. Quote the totals plus each failure's method and message.
+Per class: passed and failed counts; per failing method: its name and message. Quote those.
 
-- **Red** must fail on your assertion: not on a missing class (not built), missing data, or a dialog (unhandled UI).
+- **Red** must fail on your assertion: not on a missing class (not built or AOS not recycled), missing data, or an error the runner raised ("is not a … SysTest class").
 - **Green:** the same methods pass, and the class's other methods still pass.
-- **Before done:** run every test class the model has, not just the new one, and compare with the result before your change.
+- **Before done:** run every test class the module has, not just the new one, and compare with the result before your change.
+
+## 3. Why not SysTestConsole
+
+On F&O 10.0.46 the console runner is `<PLD>\bin\SysTestConsole.17.0.exe` (`/test:<Class> /xml:<file> /unattended`). On the dev VM it fails three ways:
+
+1. `System.ValueTuple` 4.0.3.0 isn't in `<PLD>\bin` (only in `bin\ModelUtilDlls` and the web root). A host AppDomain with its own config and a `codeBase` got past that.
+2. Its config points at another machine's database and SQL login. A private copy of the config with the AOS `web.config`'s `DataAccess.*` and `Common.BinDir` settings got past that.
+3. Then the process dies with `0xC0000409` (stack buffer overrun) in `ucrtbase.dll`, with no .NET error, also on a thread with a 16 MB stack.
+
+A real fix for 1 means adding files to Microsoft's `bin` folder: don't, unless the VM's owner says so. Visual Studio's Test Explorer runs tests on the VM over RDP but can't be scripted from an agent. The MCP's `run_systest_class` (1.21.0) looks only for `SysTestConsole.exe` and `SysTestRunner.exe`, so it reports "Neither … found" on 10.0.46.

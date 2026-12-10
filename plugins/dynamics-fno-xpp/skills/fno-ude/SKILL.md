@@ -82,12 +82,12 @@ Per lane, as that lane's own Windows account (Visual Studio keeps one active met
 | Deploy | Visual Studio *Deploy models* (optionally with sync), *Build models* with "Deploy to connected online environment", or `pac package deploy --package-type erp --environment <id or URL> --package <zip> --db-sync Module --modules <Module>` (needs the .NET Framework build of pac). `--db-sync Incremental` also needs `--argument-file <IncrementalSyncParameters JSON>` | pending |
 | DB sync only | Visual Studio *Synchronize database* (long), or `pac package db-sync --db-sync Module --modules <Module> --environment <id or URL>` (preview) | pending |
 | Project file | `pac package compile` without `--model`, and solution-mode deploy without `--package`, read the models from the solution's `.erp/xpp.json`; `pac package init --package-type erp --model <Model>` scaffolds an X++ package project (preview; the reference page doesn't list the files it writes) | pending |
-| SysTest | deploy the test model; needs Application Foundation and Test Essentials (`--enable-test-modules` at provisioning) | pending |
+| SysTest | deploy the test model with the in-AOS runner (`xpp-run-tests`); needs Application Foundation and Test Essentials (`--enable-test-modules` at provisioning) | pending |
 | Logs | *Finance and Operations Package Manager* app > *Operation History* in the environment; `Microsoft.PowerPlatformVSExtension*.log` on the VM | pending |
 
 Rules: deploy only from the lane's worktree to the lane's environment; keep model and module names equal for new models (`module name = model name`); keep what's deployed in git, since switching branches and deploying can leave the environment inconsistent. [Inner loop] [pac package] [FAQ]
 
-The commands above are written from Learn and the CLI reference. **Build, sync, SysTest and UI loops stay "verified: pending"** until another worker proves them on a real UDE; `xpp-feedback-loops` will then carry the exact commands.
+The commands above are written from Learn and the CLI reference and stay **verified: pending** until a lane runs them on a real UDE. On a 10.0.46 dev VM, build, sync, AOS recycle, SysTest, UI and OData are verified (`xpp-feedback-loops`). Three of them need only the environment URL and a token, so they should carry over to UDE unchanged: SysTest through the in-AOS runner (`xpp-run-tests`), Playwright with a bearer token (`xpp-ui-test`) and OData.
 
 ## 5. Limits to plan around
 

@@ -64,7 +64,23 @@ Hold Codex back on the VM: its sandbox fails when started from an OpenSSH sessio
 - `powershell -Command -` with the script on stdin **silently skips multi-line blocks** (`foreach { … }` across lines). Send scripts as `-EncodedCommand` (UTF-16LE, base64), or copy a `.ps1` over and use `-File`.
 - `az vm run-command` blocks until every child process exits. Never start something that waits (`tailscale up` without `--timeout`).
 
-## 5. Record
+## 5. Your own module, beside other people's (verified 2026-12-10)
+
+On a VM where another package holds someone's uncommitted work, keep new work in **its own module** and build, sync and test only that one (`xpp-build`, `xpp-db-sync`, `xpp-run-tests`). Done on a 10.0.46 dev VM:
+
+- The module's source lives in a checkout on the VM (a folder the agent box mirrors with `rsync` or `scp`: 2 s), in the PackagesLocalDirectory layout: `Descriptor\<Module>.xml` and `<Module>\Ax*`.
+- `<PLD>\<Module>` is a **junction** to that folder, so the compiler, the AOS and Visual Studio see the package:
+
+  ```powershell
+  New-Item -ItemType Junction -Path <PLD>\<Module> -Target <the package folder in the checkout>
+  ```
+- To remove the module: drop its views and tables (`xpp-db-sync`, drop mode), remove the junction (`cmd /c rmdir <PLD>\<Module>`, which leaves the target alone), recycle the AOS.
+- Change nothing else: IIS settings, SQL beyond your module's tables, Windows settings, Microsoft's files in `<PLD>\bin`.
+- A new object's name must be free in **every** package, and the old model may already use your prefix. Search the packages (the MCP's `search`, or a file search over `<PLD>\*\*\Ax*\<Name>.xml`, about 1.5 minutes) before creating it.
+
+**Start and stop an Azure dev VM:** `az vm start` took 2 min 43 s, and SSH answered about a minute later; the AOS, IIS and SQL start with Windows, and the first OData call rebuilds `$metadata` (about 2 minutes). `az vm deallocate` blocks for about 12 minutes: run it in the background, or with `--no-wait` and poll the power state. Deallocate whenever you stop, even after a failure.
+
+## 6. Record
 
 Write `.claude/fno-vm.json` in the repo, after showing it to the user:
 

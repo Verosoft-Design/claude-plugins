@@ -78,7 +78,7 @@ Keep the same format as the BC series when clients or users parse the number. Se
 
 ## 6. Verify
 
-A SysTest that inserts a record without a number and checks one was assigned, and one per path (form, OData). Build, sync and SysTest loops are **verified: pending**.
+A SysTest that inserts a record without a number and checks one was assigned, and one per path (form, OData). The build, sync and SysTest loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); this number-sequence case hasn't been run.
 
 ## References (read 2026-12-10)
 

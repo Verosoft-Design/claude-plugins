@@ -60,7 +60,7 @@ BC approval workflows become F&O workflow types. Map: BC document status (Open, 
 ## 5. Verify
 
 - The **Workflow message processing** batch job is running in the environment, or nothing progresses.
-- In the UI loop: configure a one-step approval, submit, approve as a second user, check the status and the workflow history. **verified: pending** (`xpp-ui-test`).
+- In the UI loop: configure a one-step approval, submit, approve as a second user, check the status and the workflow history. The UI loop is verified on a 10.0.46 dev VM (`xpp-ui-test`); this workflow check hasn't been run.
 - SysTest for the event handlers' status transitions (call the handler methods directly).
 
 ## References (Microsoft Learn, read 2026-12-10)

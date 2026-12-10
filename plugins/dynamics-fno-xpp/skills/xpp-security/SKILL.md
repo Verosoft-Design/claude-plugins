@@ -49,7 +49,7 @@ A BC permission set (an AL `PermissionSet`, extended with `PermissionSetExtensio
 
 - BP check (`xpp-build`): no `BPErrorMenuItemNotCoveredByPrivilege` / `BPErrorPrivilegeNotCoveredByDuty`.
 - `security_info` (d365fo MCP) on each new entry point shows its privilege, duty and role.
-- Test as a non-admin user with only the new role (`xpp-ui-test`), and call the API with the integration service account (`fno-contract-tests`). The UI and contract loops are **verified: pending**.
+- Test as a non-admin user with only the new role (`xpp-ui-test`), and call the API with the integration service account (`fno-contract-tests`). The UI and OData loops are verified on a 10.0.46 dev VM as a system administrator, signed in with a bearer token (`xpp-feedback-loops`); running them as a user with only the new role needs that user's token, and hasn't been done.
 
 ## References (Microsoft Learn, read 2026-12-10)
 

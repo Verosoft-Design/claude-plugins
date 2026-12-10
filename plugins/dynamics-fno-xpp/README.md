@@ -2,7 +2,7 @@
 
 Dynamics 365 Finance and Operations (X++) development for Claude Code: the `business-central-al` setup, mapped to F&O. Claude looks up real symbols instead of guessing, follows the model's conventions, checks the metadata XML after every edit, builds, syncs, tests and checks the UI on a real F&O environment, and ports a Business Central app's API to F&O without changing its contract.
 
-**Status: 0.2.0.** The read-only loops (symbols, where-used, labels, knowledge, BP check, XML lint) were run on a 10.0.46 cloud-hosted dev VM in 0.1.0. Build, database sync, SysTest and the UI loop are written from the tools' sources and still marked **verified: pending** in their skills until their first real run, now on unified developer environments (UDE).
+**Status: 0.2.0.** The read-only loops (symbols, where-used, labels, knowledge, BP check, XML lint) were run on a 10.0.46 cloud-hosted dev VM in 0.1.0. On 2026-12-10 the build, partial database sync, AOS recycle, SysTest (inside the AOS: SysTestConsole crashes there), xppbp, a Playwright form check, and OData and custom-service calls were run on a 10.0.46 dev VM, with timings in `xpp-feedback-loops`, and F&O's OData behaviour was measured against a Business Central client's expectations (`xpp-data-entities`, `fno-contract-tests`). The same loops on unified developer environments (UDE) are still **verified: pending**.
 
 0.2.0 adds the skills for building a product as its own model and exposing the same API a Business Central app exposes: data entities and OData, custom services, security, number sequences, batch jobs, business events, workflow approvals, labels, an AL-to-X++ porting map, a review skill, an API contract test suite and UDE provisioning. Each one cites the Microsoft Learn pages it rests on, and says plainly where Learn is silent.
 
@@ -78,6 +78,7 @@ Process discipline (brainstorming, plans, TDD, debugging, verification) comes fr
 **Reference:** `reference/*.md`:
 - the 8 TAG Cursor rules (January 2026) ported to plain docs, with corrections marked "Checked 2026-10-29";
 - `d365fo-mcp.md`: the MCP's tools and the quirks found on 10.0.46;
+- `xpp-systest-runner.md`: the dev-only service that runs SysTest inside the AOS (`xpp-run-tests`);
 - `api-contract.example.json`: the shape of a contract file for the lint and `fno-contract-tests`;
 - `asset-management.md` is kept for reading the earlier TAG model only: TAG builds its own objects, and XPP019 rejects `EntAsset*`.
 

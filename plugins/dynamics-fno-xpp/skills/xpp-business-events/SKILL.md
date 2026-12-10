@@ -88,7 +88,7 @@ Create/update/delete events per OData entity, activated in the *Data event catal
 ## 6. Verify
 
 - SysTest: call the business method, then check the event class builds the expected contract (call `buildContract()` through a test helper or check the serialized payload).
-- On an environment: activate to a test Service Bus queue or HTTPS receiver, run the action, compare the payload with the contract, and break the endpoint once to see **Errors** and **Resend**. The build and UI loops are **verified: pending**.
+- On an environment: activate to a test Service Bus queue or HTTPS receiver, run the action, compare the payload with the contract, and break the endpoint once to see **Errors** and **Resend**. The build and UI loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); business events themselves haven't been run.
 
 ## References (Microsoft Learn, read 2026-12-10)
 
