@@ -13,9 +13,11 @@ Checks first, and changes nothing if one fails:
     list-app-templates, or Get-AdminPowerAppCdsDatabaseTemplates) and stops if -Template is
     missing, not offered or disabled. There is no default template: the licence decides it.
   - existing environments: looks up every environment in the tenant, not only those with
-    finance and operations apps, by display name and by domain. A lane is reused only when its
-    environment is a Sandbox with the expected domain and finance and operations apps;
-    anything else stops the run unless the lane is named in -ReuseExisting. A same-named
+    finance and operations apps, by display name and by domain. A lane is reused without
+    asking only when its environment is a Sandbox with the expected domain and finance and
+    operations apps, and the lanes file records it for that lane from an earlier run: neither
+    tool shows whether developer tools are on, so a plain sandbox would look the same.
+    Anything else stops the run unless the lane is named in -ReuseExisting. A same-named
     environment without finance and operations apps (a create still running, or one that
     failed) always stops the run, so a rerun after a timeout never creates a second one.
   - capacity: each new environment needs at least 1 GB of available Operations database
@@ -42,8 +44,11 @@ Microsoft's notes this script follows:
   - Display names must be globally unique and under 20 characters (provisioning tutorial).
   - pac admin create appends a number to a domain that's already in use; the script checks
     domains before creating and after.
-  - pac admin create waits 60 minutes by default; provisioning can take longer, so the script
-    passes --max-async-wait-time (-WaitMinutes, default 180).
+  - pac admin create waits 60 minutes by default and New-AdminPowerAppEnvironment a week;
+    provisioning can take longer than an hour, so the script passes -WaitMinutes (default
+    180) as --max-async-wait-time or -TimeoutInMinutes. The module reports a failed or
+    timed-out create as a returned object (Code 408 on a timeout), not an error; the script
+    checks it.
   - --enable-dev-tools, --enable-demo-data and --enable-test-modules are preview flags.
 
 Status: written from Microsoft Learn (2026-12-10), not yet run against a tenant
@@ -90,7 +95,8 @@ documented minimum); raise it to what your existing UDEs actually use.
 .PARAMETER Tool
 pac (default, Power Platform CLI) or PowerShell (Microsoft.PowerApps.Administration.PowerShell).
 With PowerShell the script can't tell whether an environment has finance and operations apps,
-so it reuses an existing environment only for lanes named in -ReuseExisting.
+so it reuses an existing environment only for lanes named in -ReuseExisting. It reads the
+environment URL from the module's raw API object (Internal.properties.linkedEnvironmentMetadata).
 
 .PARAMETER DemoData
 Install demo data. Off by default.
@@ -99,13 +105,15 @@ Install demo data. Off by default.
 Install the F&O test modules (pac only; SysTest needs Application Foundation and Test Essentials).
 
 .PARAMETER ReuseExisting
-Lanes whose existing environment may be reused even though it doesn't look like this lane's
-UDE (another type, another domain, or unknown finance and operations status). The lane's
+Lanes whose existing environment may be reused even though the script can't confirm it's this
+lane's UDE: another type, another domain, unknown finance and operations status, or not in the
+lanes file (developer tools can't be checked from the CLI). The lane's
 developer is then made System Administrator there: name a lane here only after checking its
 environment in the admin center.
 
 .PARAMETER WaitMinutes
-How long pac waits for each create (--max-async-wait-time). Default 180; pac's own default is 60.
+How long each create may take: pac's --max-async-wait-time (its own default is 60) or the
+module's -TimeoutInMinutes (its own default is a week). Default 180.
 
 .PARAMETER LanesFile
 Where to record lane -> environment. Default: %LOCALAPPDATA%\fno-ude\ude-lanes.json. Entries for
@@ -216,7 +224,14 @@ function Test-HasName($Item, [string]$Name) {
 }
 
 function Get-EnvId($Item) { return Get-Prop $Item @('EnvironmentId', 'EnvironmentName', 'Id', 'Name') }
-function Get-EnvUrl($Item) { return Get-Prop $Item @('EnvironmentUrl', 'Url', 'InstanceUrl') }
+function Get-EnvUrl($Item) {
+    $url = Get-Prop $Item @('EnvironmentUrl', 'Url', 'InstanceUrl')
+    # Get-AdminPowerAppEnvironment keeps the URL only in the raw API object it wraps.
+    if (-not $url -and $null -ne $Item -and $null -ne $Item.Internal) {
+        $url = Get-Prop $Item.Internal.properties.linkedEnvironmentMetadata @('instanceUrl')
+    }
+    return $url
+}
 function Get-EnvType($Item) { return Get-Prop $Item @('Type', 'EnvironmentType', 'EnvironmentSku', 'Sku') }
 
 # The first label of the environment URL's host: the domain pac was given (or was given a suffix).
@@ -362,18 +377,25 @@ foreach ($lane in $Lanes) {
     $env0 = $hits[0]
     $id = Get-EnvId $env0; $url = Get-EnvUrl $env0; $type = Get-EnvType $env0
     if (-not (Test-HasName $env0 $name)) {
-        Fail "the domain '$name' is already used by another environment ($url). pac would append a number to it; choose another -NamePrefix."
+        Fail "the domain '$name' is already used by another environment ($url). A new environment can't have it (pac appends a number); choose another -NamePrefix."
     }
     $hasFno = if ($null -eq $fnoIds) { $null } else { $fnoIds -contains $id }
     if ($hasFno -eq $false) {
         Fail "$name exists but has no finance and operations apps yet: a create still running, or one that failed. Check it in the admin center and rerun when it's ready (or delete it). Nothing was created."
     }
     $looksRight = ($type -ieq 'Sandbox') -and ((Get-Domain $url) -ieq $name) -and ($hasFno -eq $true)
-    if ($looksRight) {
-        $reuse[$lane] = 'reuse'
+    # Neither tool shows whether developer tools are on, and a sandbox without them looks the
+    # same, so reuse without asking only an environment an earlier run recorded for this lane.
+    $recorded = $null
+    if ($previousLanes) { $recorded = $previousLanes.PSObject.Properties | Where-Object { $_.Name -eq $lane } | Select-Object -First 1 }
+    $recordedHere = $id -and $recorded -and ("$($recorded.Value.environmentId)" -eq $id)
+    if ($looksRight -and $recordedHere) {
+        $reuse[$lane] = 'reuse (in lanes file)'
     } elseif ($ReuseExisting -contains $lane) {
         $reuse[$lane] = 'reuse (-ReuseExisting)'
-        Write-Host "  $name : reusing on your say-so (type '$type', URL '$url')." -ForegroundColor Yellow
+        Write-Host "  $name : reusing on your say-so (type '$type', URL '$url'; developer tools not checked)." -ForegroundColor Yellow
+    } elseif ($looksRight) {
+        Fail "$name is a Sandbox with domain '$name' and finance and operations apps, but the lanes file doesn't record it for $lane, and the CLI can't tell a UDE from a sandbox without developer tools. Confirm developer tools are on in the admin center, then name the lane in -ReuseExisting."
     } else {
         Fail "$name matches an existing environment that isn't clearly this lane's UDE (type '$type', URL '$url', finance and operations apps: $(if ($null -eq $hasFno) { 'unknown' } else { $hasFno })). Check it in the admin center; to use it anyway, name the lane in -ReuseExisting."
     }
@@ -416,7 +438,7 @@ $failed = $false
 foreach ($lane in $toCreate) {
     $name = $names[$lane]
     Write-Host ""
-    Write-Host "Creating $name (this can take an hour or more; pac waits up to $WaitMinutes minutes)..."
+    Write-Host "Creating $name (this can take an hour or more; waiting up to $WaitMinutes minutes)..."
     try {
         if ($Tool -eq 'pac') {
             $pacArgs = @('admin', 'create', '--name', $name, '--type', 'Sandbox', '--domain', $name,
@@ -436,8 +458,19 @@ foreach ($lane in $toCreate) {
                         parameters            = $parameters
                     })
             }
-            New-AdminPowerAppEnvironment -DisplayName $name -EnvironmentSku Sandbox -Templates $Template `
-                -TemplateMetadata $metadata -LocationName $Region -ProvisionDatabase | Out-Null
+            $created = @(New-AdminPowerAppEnvironment -DisplayName $name -EnvironmentSku Sandbox -Templates $Template `
+                    -TemplateMetadata $metadata -LocationName $Region -DomainName $name -TimeoutInMinutes $WaitMinutes `
+                    -ProvisionDatabase)
+            # The module doesn't throw on an HTTP error or a timeout: it returns an object with a
+            # Code (408 when it stops waiting).
+            foreach ($r in $created) {
+                $code = Get-Prop $r @('Code')
+                if ($code -and ($code -as [int]) -ge 400) {
+                    $detail = if ($r.Error) { $r.Error | ConvertTo-Json -Depth 4 -Compress } else { '' }
+                    $message = "New-AdminPowerAppEnvironment returned $code $(Get-Prop $r @('Description')) $detail"
+                    throw $message.Trim()
+                }
+            }
         }
         Write-Host "  create returned."
     } catch {
@@ -459,8 +492,11 @@ foreach ($lane in $Lanes) {
     $entry = [ordered]@{ environment = $name; environmentId = $id; url = $url; developer = $null; status = 'ready' }
     if (-not $found) {
         $entry.status = 'missing: check the admin center'; $failed = $true
+    } elseif (-not $url) {
+        $entry.status = "URL unknown: check in the admin center that the domain is '$name', and put its URL in this entry before using this lane."
+        $failed = $true
     } elseif (($toCreate -contains $lane) -and ((Get-Domain $url) -ine $name)) {
-        $entry.status = "domain is '$(Get-Domain $url)', not '$name': pac appended a suffix because the domain was taken. Fix it in the admin center before using this lane."
+        $entry.status = "domain is '$(Get-Domain $url)', not '$name': the domain was taken, so the environment got another. Fix it in the admin center before using this lane."
         $failed = $true
     } elseif ($null -ne $fnoIds -and $fnoIds -notcontains $id) {
         $entry.status = 'finance and operations apps still installing: rerun the dry run later to check'
