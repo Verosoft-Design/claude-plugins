@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.2.0 — 2026-12-10
+
+Phase 0 of building a product as its own F&O model, with the same API its Business Central app exposes.
+
+### Decisions (2026-12-10)
+
+- **Own objects only.** TAG builds its own tables and never uses Microsoft's Asset Management (`EntAsset*`). The lint enforces it (XPP019), and `reference/asset-management.md` is kept as legacy.
+- **Same API contract as Business Central.** F&O exposes the entity sets, field names and action names Mobi already calls in BC; BC's SOAP operations become F&O custom services with the same JSON. One contract test suite runs against BC, then F&O.
+- **UDE, one environment per agent lane.** We develop on UDE, not on LCS cloud-hosted VMs. Microsoft hasn't shut LCS down: new LCS projects have been frozen since 2026-02-16, existing projects keep working, and a self-service move to the Power Platform admin center is in public preview ([LCS project creation freeze](https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/lifecycle-services/lcs-project-creation-freeze)). Each lane gets its own unified developer environment in Power Platform; a Windows VM stays the build box.
+- **Module name = model name** for new models.
+
+### Added
+
+- **Skills, each with a references section of Microsoft Learn pages:**
+  - `xpp-data-entities`: entity properties, keys, company scope, computed vs virtual fields, OData actions (`SysODataActionAttribute`), query options and throttling, change tracking, data events, entity privileges;
+  - `xpp-custom-services`: data contracts with wire names, service classes and groups, JSON and SOAP endpoints, Microsoft Entra authentication, porting BC SOAP operations;
+  - `xpp-security`: privileges, duties and roles from menu items, entities and service operations, licensing, table permission framework, BC permission sets;
+  - `xpp-number-sequences`: data types, module classes, scopes, form handler, continuous vs noncontinuous, BC No. Series;
+  - `xpp-batch-jobs`: SysOperation controller/service/contract, retries (`BatchRetryable`), idempotency, contract versioning, parallel patterns, BC job queue;
+  - `xpp-business-events`: event and contract classes, send-on-commit, catalog and endpoints, data events, replacing BC webhooks;
+  - `xpp-workflow`: category, query, document class, type, approval, submit, work items from outside the client, BC approvals;
+  - `xpp-labels`: label IDs, label files, languages, the metadata labels endpoint, BC captions;
+  - `al-to-xpp-porting`: a BC-to-F&O map object by object, contract first;
+  - `xpp-review`: a review over 8 domains with lint and xppbp output as evidence, findings in BCQuality's report schema;
+  - `fno-contract-tests`: a generic API contract suite, one adapter per target (BC, F&O);
+  - `fno-ude` (`/fno-ude`): layout, capacity check, one-time provisioning, per-lane accounts, `pac auth` profiles and Visual Studio metadata configurations.
+- **`scripts/ude-provision.ps1`:** for a Power Platform admin, once. pac CLI, the PowerShell admin module (Windows PowerShell 5.1), or `-Tool Api`: the REST APIs with the Azure CLI's sign-in, which needs no pac sign-in and runs in PowerShell 7 on Linux too. Dry run by default, `-Apply` to create. No default template: the dry run lists the `D365_FinOps_*` templates the tenant offers and stops if `-Template` isn't one of them. Checks capacity (1 GB operations and 1 GB Dataverse database per environment; `-Tool Api` reads it from the Power Platform API, the other tools take the numbers the admin reads in the admin center) and every environment in the tenant by name and domain: it reuses a lane's environment without asking only if it's a Sandbox with the expected domain and finance and operations apps that its lanes file recorded for that lane (no listing shows whether developer tools are on), and stops on a half-made one, so a rerun after a timeout never creates a second environment (`-ReuseExisting` overrides, per lane). Waits up to `-WaitMinutes` (default 180) per create (`--max-async-wait-time`, or `-TimeoutInMinutes` with the module), asks for the domain with both tools and checks it afterwards (a URL it can't read is reported as unknown, not as a suffix), treats the module's returned error and timeout objects as failures, keeps pac's stderr out of PowerShell's error stream, assigns each lane's developer, and merges the lanes into `%LOCALAPPDATA%\fno-ude\ude-lanes.json`, refusing a path inside a git work tree unless it's ignored. `tests/test_ude_provision.py` runs it against a stand-in `pac`, a stand-in module shaped like module 2.0.220's output, and a fake `az` with a local HTTP server for `-Tool Api`, under PowerShell 7; not under Windows PowerShell 5.1. `-Tool Api` fetches a token again after 30 minutes or a 401, keeps polling through failed polls, and writes the lanes file (exit 2) even when the final re-read fails, so a create that outlasts a token is still recorded.
+- **First run against a real tenant (2026-12-10), `-Tool Api`, dry run:** it read the templates, the environments and the capacity, then stopped at the capacity check because the Operations database had nothing available. Nothing was created, and no create has run yet with any tool. From that run: the tenant capacity call and its fields, templates grouped by environment type with a `disabledReason`, `finOpsMetadata` on environments with finance and operations apps, and finance and operations capacity rows that can read 0 entitled even with finance and operations sandboxes in the tenant (`fno-ude` section 1). The PowerShell path now passes `-Currency` to the module, and both template paths send `DemoDataEnabled=false` explicitly.
+- **Lint XPP000 and XPP019–XPP021** with repository settings in `.fno-xpp.json` (`scripts/fno_config.py`; plain JSON, found up to the repository root, a `.git` folder or file):
+  - XPP000 (warning): the settings file can't be read or has a wrong value;
+  - XPP019 (error): a name starting with a denied prefix (default `EntAsset`), ignoring case; comments and plain string literals don't count; label IDs and names passed to `tableName2Id`, `className2Id` or `new MenuFunction` do; `@"..."` strings are read as verbatim; files in Microsoft packages aren't flagged;
+  - XPP020 (error): a public data entity whose `PublicEntityName` or `PublicCollectionName` isn't in the contract, or isn't the pair the contract gives; a warning when the contract can't be read;
+  - XPP021 (warning): an OData action (`[SysODataAction]` or `[SysODataActionAttribute]`) that the contract doesn't give this entity;
+  - the contract is JSON (`reference/api-contract.example.json`) or a saved OData `$metadata`; `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file.
+- **`reference/xpp-systest-runner.md`:** a dev-only JSON service that runs SysTest classes inside the AOS and returns a row per test method (`xpp-run-tests`), with the module references it was verified with. A failure that never gets an `endTest` comes back as a failed row (added after the verified run, not yet compiled), and `xpp-run-tests` reports a class with no rows as not run.
+- **Review content:** 30 `microsoft/` articles in `content/xppquality/` covering all 27 `BPCheck*` rules of the Customization Analysis Report and all 21 AppChecker rules, paraphrased with sources; 3 new domains (error-handling, batch, code-quality); BCQuality's findings-report schema (MIT) in `content/xppquality/schemas/`. All 38 articles pass BCQuality's frontmatter validator.
+
+### Changed
+
+- Examples in the conventions skills and `reference/xpp-core.md` use `CustTable` instead of Asset Management objects. The Asset Management sections of `reference/` are marked legacy.
+- `xpp-feedback-loops` and `fno-vm-setup` point to `fno-ude` for environments.
+- **Loops verified on a 10.0.46 dev VM** (2026-12-10), with timings in the skills: build of one module with labelc and xppc (`xpp-build`: 12.5 s warm, about 109 s for the first build of the day), partial sync with SyncEngine and Windows integrated security (`xpp-db-sync`: 40–69 s; drop 9.8 s), AOS recycle (`xpp-build`: 12 s, OData `$metadata` 128 s more), SysTest inside the AOS (`xpp-run-tests`: 3–4 s for 8 tests), xppbp on the whole module (9.9 s warm), a Playwright form check signed in with a bearer token (`xpp-ui-test`: 12–14 s, no password or MFA), OData (70–110 ms a call) and a custom service (0.45–1 s). The inner loop after a change takes about 3 minutes. `fno-vm-setup` gains working in your own module through a junction, and VM start/stop times.
+- **`SysTestConsole.17.0.exe` doesn't run on that VM** (a missing `System.ValueTuple`, a config pointing at another machine, then a `0xC0000409` crash in `ucrtbase.dll`); `xpp-run-tests` now runs tests inside the AOS.
+- **F&O OData measured against a Business Central client** (10.0.46, about 100 calls), in `xpp-data-entities` section 9 and the `fno-contract-tests` adapter table, marked as measured: the key is `(dataAreaId, id)`; other companies need `cross-company=true` and fail silently without it; `$apply`, a client `$skiptoken` and writes outside a changeset answer 200 or 204 and do nothing; following `nextLink` lost a row (page with `$orderby`, `$top` and `$skip` instead); no JSON `$batch`, changesets all or nothing; no filter functions (wildcard `eq` instead); PUT fails on read-only fields; PATCH answers 204 with no body; strings are cut silently; no media streams; standard entities own some names; enum literals in filters; blank dates as 1900-01-01 at noon; the error shape. `xpp-custom-services`: the request body, routing by external name, and custom services ignoring the URL's company.
+- Tests: 141 (from 85); the 18 for `ude-provision.ps1` need PowerShell and are skipped without it.
+
+### Still "verified: pending"
+
+The same loops on UDE (build and deploy through Visual Studio or `pac package`, sync, SysTest after deploying the test module), and the Playwright MCP route. In `xpp-ui-test`, the bearer token now goes only to the environment's origin; the verified run sent it on every request, and the origin-only form isn't run yet. The in-AOS runner, Playwright with a bearer token and OData need only the environment URL and a token, so they should carry over to UDE.
+
+### Not on Microsoft Learn (said so in the skills)
+
+- The SysOperation class and method names (`SysOperationServiceController`, `SysOperationServiceBase`, execution modes): only the archived AX 2012 pages describe them. Confirm them with the MCP before writing code.
+- Registering a `NumberSeqApplicationModule` subclass so its references appear without a job; form workflow properties and the submit button's enabling method.
+- The label file format and the label editor, and the replacement for the LCS translation service.
+- The JSON body and error shape of a custom service call (now measured on 10.0.46, `xpp-custom-services`), and authentication for a business event's HTTPS endpoint.
+- Learn contradicts itself on whether OData reads default to the user's company or all companies. Measured on 10.0.46: the user's default company only, unless `cross-company=true`; the skills say to pass the company explicitly.
+- Most of F&O's OData behaviour in `xpp-data-entities` section 9 (silent no-ops, PUT and PATCH, truncation, dates, error shape): measured, not documented.
+- Learn contradicts itself on retry counts for runtime batch tasks (unsupported and reset to 0, then shown in code); `xpp-batch-jobs` marks it unverified.
+- How to write the `SysSetupConfigAttribute` version argument (Learn describes it but shows no example).
+- What *Is Disabled* means in `pac admin list-app-templates`, and the fields of `pac admin list --json`; the provisioning script reads them defensively.
+- Whether an environment has developer tools on: neither `pac admin list` nor `Get-AdminPowerAppEnvironment` documents it, so the script reuses an environment without asking only when its own lanes file recorded it.
+- What `New-AdminPowerAppEnvironment` returns on an error or a timeout, and where its objects keep the URL: read from the module's source (2.0.220).
+- How X++ `@"..."` strings treat backslashes: Learn says only that `@` lets a string span lines. The lint reads them as verbatim (no escapes, `""` for a quote), the way paths like `@"C:\temp\"` are written.
+- The `MicrosoftDocs/dynamics-365-unified-operations-public` repository returned 404 on 2026-12-10, so pages were read live on Learn and paraphrased, not vendored.
+
 ## 0.1.0 — 2026-10-29
 
 First release: the `business-central-al` setup mapped to Dynamics 365 Finance and Operations (X++). Plan: `docs/superpowers/plans/2026-10-29-fno-xpp-plugin.md`.

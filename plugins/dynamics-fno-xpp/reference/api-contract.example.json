@@ -1,0 +1,36 @@
+{
+  "description": "Example API contract for fno-contract-tests and the XML lint (XPP020/XPP021). Generic names; copy and replace with your API's. The lint reads entityName, entitySetName and actions; the contract tests read the rest.",
+  "entities": [
+    {
+      "entityName": "widget",
+      "entitySetName": "widgets",
+      "key": ["id"],
+      "companyScoped": true,
+      "fields": {
+        "id": "Edm.Guid",
+        "number": "Edm.String",
+        "description": "Edm.String",
+        "status": "enum:widgetStatus",
+        "quantity": "Edm.Decimal",
+        "lastModifiedDateTime": "Edm.DateTimeOffset"
+      },
+      "readOnly": ["id", "lastModifiedDateTime"],
+      "actions": ["release"]
+    }
+  ],
+  "enums": {
+    "widgetStatus": ["Open", "Released", "Closed"]
+  },
+  "actions": [],
+  "services": [
+    {
+      "name": "widgetCommands",
+      "operations": {
+        "closeWidgets": {
+          "request": { "widgetNumbers": ["Edm.String"], "closingDate": "Edm.Date" },
+          "response": { "closed": "Edm.Int32", "errors": ["Edm.String"] }
+        }
+      }
+    }
+  ]
+}

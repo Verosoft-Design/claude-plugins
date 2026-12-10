@@ -7,7 +7,11 @@ description: How to check, build, sync, test, reproduce and look at the UI in Dy
 
 Process skills (superpowers, mattpocock-skills) say *when* to build, write a failing test or reproduce a bug. This skill says *how* on F&O. Pick the fastest loop that can actually go red on the thing you care about.
 
-**Status (2026-10-29, F&O 10.0.46, d365fo-mcp-server 1.21.0):** the read-only loops were run on a real cloud-hosted dev VM. **Build, sync, SysTest and the UI loop are "verified: pending"**: they were not run, because the model had someone's uncommitted work in it. The commands come from the tools' own sources and `-OutputCommandOnly`. Treat the first real run of each as a check of this skill, and report any difference.
+**Status:**
+- **Verified on a 10.0.46 dev VM** (platform 7.0.7778.29, 2026-12-10), driven over SSH from a Linux agent box: build (labelc + xppc on one module), partial database sync, AOS recycle, SysTest through an in-AOS runner, xppbp, opening a form with Playwright, and OData and custom-service calls. The timings below are from that run. The loops ran the Microsoft tools directly; the MCP's `build_d365fo_project` and the d365fo.tools wrappers call the same tools but weren't the path used.
+- The read-only loops (lint, symbols, where-used, BP on chosen objects) were verified on 2026-10-29 with d365fo-mcp-server 1.21.0.
+- **SysTestConsole doesn't run on that VM** (`xpp-run-tests` has the three failures); the in-AOS runner is the working path.
+- **Unified developer experience (UDE):** we develop on UDE, not on LCS cloud-hosted VMs (our decision, 2026-12-10; Microsoft froze new LCS projects on 2026-02-16, existing ones keep working: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/lifecycle-services/lcs-project-creation-freeze). Each agent lane gets its own UDE environment, and a Windows Azure VM stays the build box (`fno-ude`). The build, deploy and sync loops on UDE are still **verified: pending**; the UI, OData, custom-service and in-AOS SysTest loops only need the environment URL and a token, so they should carry over, but haven't been run there.
 
 ## The loops, fastest first
 
@@ -17,18 +21,23 @@ Process skills (superpowers, mattpocock-skills) say *when* to build, write a fai
 | Symbol truth | MCP `search`, `get_object_info`, `extension_info`, `labels`; the `fno-explorer` agent | the table, field, method, label or control exists with that signature | the MCP | yes: 1.6–2.6 s |
 | Where-used | MCP `find_references` | what a change reaches, in code and metadata | the MCP with `bridge.xrefDbName` | yes: 2–14 s |
 | Code checks | MCP `validate_code` / `analyze_code` on code you pass in | known X++ mistakes, before writing | the MCP | not run |
-| BP check | `powershell -File ${CLAUDE_PLUGIN_ROOT}/scripts/xpp-bp-check.ps1 -Package <package> -Targets Table:X,Class:Y` | Microsoft's best-practice rules on those objects | the VM | yes: about 4 s per object, 23 s cold |
-| Build | MCP `build_d365fo_project` (`bpCheck: true`), or `Invoke-D365ModuleBuild -Module <Module>` (`xpp-build`) | it compiles: xppc plus labels | the VM, a model with no one else's uncommitted work | pending |
-| DB sync | `build_d365fo_project` `dbSync: [tables]`, or `Invoke-D365DbSyncPartial -SyncList …` (`xpp-db-sync`) | tables and fields exist in AxDB | the VM | pending |
-| SysTest | `SysTestConsole.17.0.exe /test:<Class> /xml:<file>` (`xpp-run-tests`) | behaviour: validation, posting, defaults, events | the VM, a built model, a SysTest class | pending |
-| UI | Playwright MCP against the VM's F&O URL (`xpp-ui-test`) | the form renders, the lookup shows codes, the button does its thing | the VM's web client, a signed-in profile | pending |
+| BP check | `powershell -File ${CLAUDE_PLUGIN_ROOT}/scripts/xpp-bp-check.ps1 -Package <package> -Targets Table:X,Class:Y` (omit `-Targets` for the whole model) | Microsoft's best-practice rules on those objects | the VM, a build | yes: about 4 s per object; whole model of 25 elements 9.9 s warm, 23 s cold |
+| Build | `labelc` then `xppc -modelmodule=<Module>` (`xpp-build`) | it compiles: labels plus X++ | the VM, a module with no one else's uncommitted work | yes: 12.5 s warm (labelc 0.6 s, xppc 8–9 s); first build of the day labelc 6.7 s, xppc 102 s |
+| DB sync | `SyncEngine.exe -syncmode=partiallist -synclist=<tables and entities>` (`xpp-db-sync`) | tables, fields and entity views exist in AxDB | the VM, a build | yes: 68.7 s with a new table and view, 40.2 s after; `-syncmode=drop` 9.8 s |
+| Load the build | recycle the `AOSService` app pool (`xpp-build` step 3) | the AOS runs the new assemblies | the VM | yes: AOS answers after 12 s; OData `$metadata` 128 s more |
+| SysTest | in-AOS runner: `POST /api/services/<group>/TestRunner/RunTests` (`xpp-run-tests`) | behaviour: validation, posting, defaults, events | a build loaded in the AOS, a SysTest class, the dev-only runner service | yes: 3–4 s for 8 tests; goes red with the real message |
+| OData | `curl` with an Entra token to `/data/<set>` (`fno-contract-tests`) | the entity's contract: names, keys, company, errors | a build loaded in the AOS, OData warm | yes: 70–110 ms a call |
+| Custom service | `POST /api/services/<group>/<service>/<operation>` (`xpp-custom-services`) | the operation's JSON request and response | a build loaded in the AOS | yes: 0.45–1 s a call |
+| UI | Playwright, token as a bearer header, `/?cmp=<company>&mi=<menu item>` (`xpp-ui-test`) | the form renders, the grid shows the data, the button does its thing | a build loaded in the AOS, Node and Chromium on the agent box | yes: 12–14 s a form (headless script); the Playwright MCP route is not run |
 | Data check | read-only `sqlcmd -E -d AxDB -Q "SELECT … WHERE DATAAREAID = 'usmf'"` | what was actually written | the VM (SQL is local) | sqlcmd verified on `sys.databases` only |
+
+**The inner loop after an X++ change:** build → database sync (only if a table, view or field changed) → recycle the AOS → SysTest, OData or UI. About **3 minutes**, most of it OData rebuilding `$metadata` after the recycle: SysTest and custom services answer 12 s after the recycle; only OData waits. Copying the source to the VM took 2 s.
 
 A clean BP check is not a build: xppbp reads the last *compiled* metadata and does not diagnose compiler errors. A build is not behaviour: it says nothing about defaults, validation or posting. Most X++ bugs are behaviour bugs.
 
 ## Mapping process steps to loops
 
-- **TDD red/green:** the red step is a SysTest method (`xpp-write-test`) run by `xpp-run-tests` that fails on the assertion you expect, not on a compile error or missing data. Without a VM run, say "test written, not run" and stop claiming red/green.
+- **TDD red/green:** the red step is a SysTest method (`xpp-write-test`) run by `xpp-run-tests` that fails on the assertion you expect, not on a compile error or missing data. The in-AOS runner went red with the real failure message when a test broke (an update outside a transaction). Without a run, say "test written, not run" and stop claiming red/green.
 - **Debugging / building a repro loop**, in order of preference:
   1. a failing SysTest that reproduces the symptom;
   2. a Playwright script of the user's click path (`xpp-ui-test`);
@@ -47,12 +56,15 @@ A clean BP check is not a build: xppbp reads the last *compiled* metadata and do
 
 ## F&O traps that make loops lie
 
-- **The model folder is shared.** A build or sync on the dev VM compiles everything in `PackagesLocalDirectory\<Package>`, including other people's uncommitted edits. Before building, run `git -C <package> --no-optional-locks status --porcelain`. If any change isn't yours, stop and ask.
+- **The model folder is shared.** A build or sync on the dev VM compiles everything in `PackagesLocalDirectory\<Package>`, including other people's uncommitted edits. Before building, run `git -C <package> --no-optional-locks status --porcelain`. If any change isn't yours, stop and ask. Better: put new work in its own module (`fno-vm-setup`), build only that module, and sync only its objects. **Never run a full database sync** on a shared VM: it picks up every package's half-done metadata.
 - **Module name ≠ model name** (`TheAssetGuardian` vs `The Asset Guardian`). The MCP's `run_bp_check` then fails, or reports "clean" without checking. Use `xpp-bp-check.ps1`, and give `build_d365fo_project` the module name. See `${CLAUDE_PLUGIN_ROOT}/reference/d365fo-mcp.md`.
 - **Stale compiled metadata:** xppbp and the cross-reference database reflect the last build. Objects edited since then give mixed answers until you build again.
 - **Labels:** `labelc` compiles label files into `<package>\Resources`. A label created by hand-editing shows as a literal ID until labels compile. Builds and the MCP's `labels` tool do it.
 - **New enums:** the first build after adding an enum and code that uses it can fail with "Qualifier not valid". Build again before calling it a bug.
-- **The AOS keeps the old assemblies** until IIS restarts. Tests and UI after a build need `build_d365fo_project` `restartAos: true`, or a restart from Visual Studio. Pending verification.
+- **The AOS keeps the old assemblies** until its app pool recycles. After every build, recycle `AOSService` (`xpp-build` step 3) before SysTest, OData, custom services or the UI: they all run what the AOS has loaded, not what you just compiled.
+- **OData's first call after a recycle rebuilds `$metadata`** (about 2 minutes; 51.7 MB and 4,464 entity sets on 10.0.46). Warm it once before timing anything, and never fetch it per request.
+- **The first build of the day is slow** (xppc 102 s against 8–9 s warm). Don't read it as a regression.
+- **An expired SSL certificate on a dev VM** breaks every HTTPS loop. Skip certificate checks (`curl -k`, Playwright's `ignoreHTTPSErrors`) only while it's expired, and only against that VM.
 - **Company and data:** demo companies (`usmf`…) hold different data. Tests create their own data (Acceptance Test Library or their own setup); don't rely on demo records.
 - **Schema sync only adds.** Dropping, renaming or retyping a field that holds data needs the user to name it, the same as `ForceSync` in AL.
-- **Secrets in command lines:** `Invoke-D365DbSync* -OutputCommandOnly` prints the AxDB SQL password. Never paste that output anywhere.
+- **Secrets in command lines:** `Invoke-D365DbSync* -OutputCommandOnly` prints the AxDB SQL password. Never paste that output anywhere. The verified sync connects with Windows integrated security instead (`xpp-db-sync`), so there is no password to print. Keep Entra tokens in environment variables or header files, never on a command line or in a log.

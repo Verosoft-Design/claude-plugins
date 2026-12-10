@@ -247,6 +247,8 @@ For every TAG table that will be referenced by other tables, create a matching R
 ```
 
 ### Standard Asset Management RecId EDTs
+> Legacy. TAG doesn't use Asset Management (decision of 2026-12-10): lint XPP019 rejects `EntAsset*` by default. Kept for reading the earlier model only.
+
 Use these existing EDTs when referencing standard tables:
 | EDT Name | Target Table | Use For |
 |----------|--------------|---------|
@@ -282,7 +284,7 @@ The referenced table MUST have an `AutoLookup` field group for ReferenceGroupCon
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <AxTableExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-    <Name>EntAssetWorkOrderTable.TheAssetGuardian</Name>
+    <Name>CustTable.MyModel</Name>
     <FieldGroups />
     <Fields>
         <AxTableField xmlns="" i:type="AxTableFieldString">

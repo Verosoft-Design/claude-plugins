@@ -90,7 +90,7 @@ Reference templates for creating new F&O artifacts. Copy and modify as needed.
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <AxTableExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-    <Name>EntAssetWorkOrderTable.TheAssetGuardian</Name>
+    <Name>CustTable.MyModel</Name>
     <FieldGroups />
     <Fields>
         <AxTableField xmlns="" i:type="AxTableFieldString">

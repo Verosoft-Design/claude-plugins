@@ -1,45 +1,50 @@
 ---
 name: xpp-db-sync
-description: Synchronise the AxDB schema after X++ table, view or data entity changes on a Dynamics 365 F&O dev VM, as a partial sync of the changed tables (MCP build_d365fo_project dbSync, or d365fo.tools Invoke-D365DbSyncPartial / Invoke-D365DbSyncModule). Additive only; destructive changes need the user to name them.
-argument-hint: "[table,...]"
+description: Synchronise the AxDB schema after X++ table, view or data entity changes on a Dynamics 365 F&O dev VM, as a partial sync of the named tables and entity views with SyncEngine (Windows integrated security, no SQL password), or drop them before deleting them from the model. Verified on a 10.0.46 dev VM with timings. Additive only; destructive changes need the user to name them.
+argument-hint: "[table,entity,...]"
 ---
 
 # Database sync
 
-**Status: verified: pending.** The commands come from the MCP's schema and `-OutputCommandOnly` on F&O 10.0.46 (2026-10-29); nothing was run. Report the first run's timings, and whether it needed admin rights or stopped services.
+**Status: verified on a 10.0.46 dev VM** (platform 7.0.7778.29, 2026-12-10): a partial sync of one new table and its entity view took **68.7 s**, later syncs of the same two objects **40.2 s**, and dropping one view **9.8 s**. It ran `SyncEngine.exe` directly over SSH, as a local administrator, with Windows integrated security. The MCP's `dbSync` option and `Invoke-D365DbSync*` weren't the path used. On UDE, sync goes through Visual Studio or `pac package` (`fno-ude`), still **verified: pending**.
 
-Sync makes AxDB match the compiled metadata. Run it after a **successful build** that changed tables, table extensions, views or data entities.
+Sync makes AxDB match the compiled metadata. Run it after a **successful build** that changed tables, table extensions, views or data entities, and before recycling the AOS (`xpp-build`).
 
 ## Rules
 
 - **Additive only.** Adding tables, fields and indexes is safe. Dropping a field, renaming one, shrinking a string or changing a type can destroy data: stop and ask, and name the field and the table, as for `ForceSync`/`Recreate` in AL. Never pick a destructive option on your own.
-- **The same gate as `xpp-build`:** nobody else's uncommitted work in the model. One sync at a time per machine.
-- **Partial over full.** A full sync of the database takes far longer and touches every module.
-- **Never print the connection string.** `Invoke-D365DbSync*` builds `SyncEngine -connect="…;Password=…"` from the VM's config, and `-OutputCommandOnly` prints it, password included. Don't paste that output into chat, logs, issues or commits.
+- **The same gate as `xpp-build`:** nobody else's uncommitted work in the module. One sync at a time per machine.
+- **Partial, never full, on a shared VM.** A full sync takes far longer, touches every module, and applies other packages' half-done metadata. Name exactly the objects you changed.
+- **List every table and every data entity you changed.** An entity is a SQL view: a new or changed entity needs its own name in the list, next to its table.
+- **Never print a connection string.** The command below uses Windows integrated security, so it contains no password. `Invoke-D365DbSync*` builds `-connect="…;Password=…"` from the VM's config, and `-OutputCommandOnly` prints it, password included: don't paste that output into chat, logs, issues or commits.
 
 ## Commands
 
-**MCP, with the build** (preferred):
-
-```json
-build_d365fo_project { "modelName": "<Module>", "dbSync": ["TAGNewTable", "TAGChangedTable"] }
-```
-
-`dbSync: true` syncs the syncable objects of the project; an array syncs exactly those tables and views, which is much faster.
-
-**d365fo.tools** (PowerShell on the VM):
+**Partial sync** (PowerShell on the VM, as a Windows account with rights on AxDB, such as the VM's local administrator):
 
 ```powershell
-# exactly these tables (and table extensions), e.g. after adding fields
-Invoke-D365DbSyncPartial -SyncList TAGNewTable,TAGChangedTable -SyncExtensionsList EntAssetObjectTable.TheAssetGuardian
-# every table and table extension of one module
-Invoke-D365DbSyncModule -Module <Module>
-# underlying: <PLD>\bin\SyncEngine.exe -syncmode=partiallist -synclist=<tables> -tableextensionlist=<extensions> -metadatabinaries=<PLD> -connect=<from the VM config>
+$pld = '<PLD>'
+& "$pld\bin\SyncEngine.exe" "-metadatabinaries=$pld" `
+  '-connect=Data Source=localhost;Initial Catalog=AxDB;Integrated Security=True;Enlist=True;Application Name=partial sync' `
+  -syncmode=partiallist -synclist=<Table>,<Entity> -skipInitialSchema -verbosity=Normal *> <log file>
 ```
+
+- SyncEngine also checks a few kernel tables (`TimeZonesList`, `DatabaseLog`) and logs "schema has not changed" for them: expected.
+- Table extensions: SyncEngine has `-tableextensionlist=<Table>.<Extension>` (what `Invoke-D365DbSyncPartial -SyncExtensionsList` passes); not measured.
+
+**Drop before you delete:** before removing a table or entity from the model, drop its view or table, then delete the object and build:
+
+```powershell
+& "$pld\bin\SyncEngine.exe" "-metadatabinaries=$pld" '-connect=<as above>' -syncmode=drop -droplist=<Entity> -skipInitialSchema -verbosity=Normal
+```
+
+Dropping an entity view loses no data; dropping a table does, so the user names the table first. Allow only your own objects: a guard that refuses names without your prefix costs one line.
+
+**Alternatives** (same SyncEngine underneath): the MCP's `build_d365fo_project { "modelName": "<Module>", "dbSync": ["<Table>", "<Entity>"] }`, or d365fo.tools `Invoke-D365DbSyncPartial -SyncList <Table>,<Entity>` and `Invoke-D365DbSyncModule -Module <Module>` (every table and table extension of the module; slower).
 
 ## Evidence
 
-The sync's summary line and its duration. Then check one changed table read-only:
+The SyncEngine exit code, its duration, and the lines of its log that mention your objects. Then check one changed table read-only:
 
 ```powershell
 & "C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE" -E -S localhost -d AxDB -W -Q "SELECT COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'TAGNEWTABLE'"

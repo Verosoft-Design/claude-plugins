@@ -1,5 +1,9 @@
 import json
-from fixtures import TempTest, linter, object_xml, package, project, write
+import os
+import subprocess
+import sys
+from unittest.mock import patch
+from fixtures import SCRIPTS, TempTest, linter, object_xml, package, project, write
 
 
 def source(body, declaration='public class CTOWidget {}', method='run'):
@@ -170,3 +174,195 @@ class HookCliTests(TempTest):
     def test_cli_clean(self):
         r = self.run_script('xpp-xml-lint.py', [self.clean])
         self.assertEqual((r.returncode, r.stdout), (0, ''))
+
+
+def entity_xml(name='CTOWidgetEntity', public='Yes', entity='Widget', collection='Widgets', methods=''):
+    return (f'<AxDataEntityView xmlns:i="http://www.w3.org/2001/XMLSchema-instance"><Name>{name}</Name>'
+            f'<SourceCode><Declaration><![CDATA[public class {name} extends common {{}}]]></Declaration><Methods>{methods}</Methods></SourceCode>'
+            f'<IsPublic>{public}</IsPublic><PublicCollectionName>{collection}</PublicCollectionName>'
+            f'<PublicEntityName>{entity}</PublicEntityName></AxDataEntityView>')
+
+
+def odata_action(public_name, method='doIt'):
+    return (f'<Method><Name>{method}</Name><Source><![CDATA[[SysODataActionAttribute("{public_name}", true)]\n'
+            f'public str {method}() {{ return ""; }}]]></Source></Method>')
+
+
+class DenyListTests(TempTest):
+    """XPP019: objects and references whose names start with a denied prefix (default EntAsset)."""
+
+    def setUp(self):
+        super().setUp()
+        self.fixture()
+
+    def lint(self, kind, name, raw):
+        return [f for f in linter.lint(write(self.folder / kind / (name + '.xml'), raw)) if 'XPP019' in f]
+
+    def test_extension_of_denied_table(self):
+        found = self.lint('AxTableExtension', 'EntAssetObjectTable.ContosoAssets', object_xml('AxTableExtension', 'EntAssetObjectTable.ContosoAssets'))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('XPP019 error:', found[0])
+        self.assertIn('EntAssetObjectTable', found[0])
+
+    def test_reference_in_relation_and_code(self):
+        body = ('<Relations><AxTableRelation><RelatedTable>EntAssetObjectTable</RelatedTable></AxTableRelation></Relations>'
+                + source('EntAssetWorkOrderTable wo = EntAssetWorkOrderTable::find(x);\nEntAssetObjectTable o;'))
+        found = self.lint('AxTable', 'CTOWidget', object_xml('AxTable', 'CTOWidget', body))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('EntAssetObjectTable', found[0])
+        self.assertIn('EntAssetWorkOrderTable', found[0])
+
+    def test_comments_and_longer_names_ignored(self):
+        body = source('// EntAssetObjectTable is not used\n/* EntAssetWorkOrderTable */ CTOEntAssetMap m;') + '<!-- EntAssetObjectTable -->'
+        self.assertEqual(self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', body)), [])
+
+    def test_clean_object(self):
+        self.assertEqual(self.lint('AxTable', 'CTOWidget', object_xml()), [])
+
+    def test_config_extends_and_disables(self):
+        write(self.root / '.fno-xpp.json', json.dumps({'denyPrefixes': ['Cust']}))
+        found = self.lint('AxTable', 'CTOWidget', object_xml(body='<Relations><AxTableRelation><RelatedTable>CustTable</RelatedTable></AxTableRelation></Relations>'))
+        self.assertTrue(found and 'CustTable' in found[0], found)
+        write(self.root / '.fno-xpp.json', json.dumps({'denyPrefixes': []}))
+        self.assertEqual(self.lint('AxTableExtension', 'EntAssetObjectTable.ContosoAssets', object_xml('AxTableExtension', 'EntAssetObjectTable.ContosoAssets')), [])
+
+    def test_identifiers_are_case_insensitive(self):
+        # X++ identifiers ignore case, so a lower-case reference is the same object.
+        found = self.lint('AxTable', 'CTOWidget', object_xml('AxTable', 'CTOWidget', source('entassetobjecttable o;')))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('entassetobjecttable', found[0])
+
+    def test_plain_string_literals_ignored_label_ids_kept(self):
+        body = source('info("EntAssetObjectTable is gone");\nstr s = \'EntAssetWorkOrderTable\';')
+        self.assertEqual(self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', body)), [])
+        found = self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', source('str s = "@EntAssetLabels:Foo";')))
+        self.assertEqual(len(found), 1, found)
+
+    def test_names_passed_to_lookup_functions_kept(self):
+        # A string handed to tableName2Id, className2Id or new MenuFunction names an object.
+        for code, name in (('TableId t = tableName2Id("EntAssetObjectTable");', 'EntAssetObjectTable'),
+                           ("ClassId c = className2Id( 'EntAssetWorkOrderService' );", 'EntAssetWorkOrderService'),
+                           ('MenuFunction m = new  MenuFunction("EntAssetWorkOrder", MenuItemType::Display);', 'EntAssetWorkOrder')):
+            with self.subTest(code=code):
+                found = self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', source(code)))
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(name, found[0])
+
+    def test_verbatim_string_ends_at_its_quote(self):
+        # In @"..." a backslash is plain text, so the reference after the path is code.
+        found = self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', source('str p = @"C:\\temp\\"; EntAssetObjectTable o;')))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('EntAssetObjectTable', found[0])
+        # A verbatim string may span lines and hold a doubled quote; its text is still blanked.
+        body = source('str q = @"first ""EntAssetObjectTable""\nEntAssetWorkOrderTable"; CTOWidget w;')
+        self.assertEqual(self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', body)), [])
+
+    def test_unreadable_settings_get_their_own_code(self):
+        # A file copied with // comments isn't JSON: report it as XPP000, not as a deny-list hit.
+        write(self.root / '.fno-xpp.json', '{\n  "denyPrefixes": [],   // off\n  "contract": "c.json"\n}')
+        findings = linter.lint(write(self.folder / 'AxTable' / 'CTOWidget.xml', object_xml()))
+        self.assertTrue(any('XPP000 warning:' in f and '.fno-xpp.json' in f for f in findings), findings)
+        self.assertFalse(any('XPP019' in f for f in findings), findings)
+
+    def test_cli_relative_path_finds_repository_settings(self):
+        (self.root / '.git').mkdir()
+        write(self.root / '.fno-xpp.json', json.dumps({'denyPrefixes': []}))
+        p = write(self.folder / 'AxTableExtension' / 'EntAssetObjectTable.ContosoAssets.xml',
+                  object_xml('AxTableExtension', 'EntAssetObjectTable.ContosoAssets'))
+        sub = self.folder.parent
+        r = subprocess.run([sys.executable, '-B', str(SCRIPTS / 'xpp-xml-lint.py'), str(p.relative_to(sub))],
+                           text=True, capture_output=True, cwd=sub, env=self.env, timeout=20)
+        self.assertNotIn('XPP019', r.stdout)
+
+    def test_microsoft_package_not_flagged(self):
+        pkg = self.root / 'AosService' / 'PackagesLocalDirectory' / 'EnterpriseAssetManagementAppSuite'
+        folder = package(pkg, 'Enterprise Asset Management', 'Microsoft Corporation')
+        p = write(folder / 'AxTable' / 'EntAssetObjectTable.xml', object_xml(name='EntAssetObjectTable'))
+        findings = linter.lint(p)
+        self.assertFalse(any('XPP019' in f for f in findings), findings)
+
+
+class ContractLintTests(TempTest):
+    """XPP020/XPP021: a public data entity's names and OData actions must exist in the configured contract."""
+
+    def setUp(self):
+        super().setUp()
+        self.fixture()
+        write(self.root / 'api' / 'contract.json', json.dumps({'entities': [
+            {'entityName': 'widget', 'entitySetName': 'widgets', 'actions': ['release']}]}))
+        write(self.root / '.fno-xpp.json', json.dumps({'contract': 'api/contract.json'}))
+
+    def lint(self, raw, name='CTOWidgetEntity'):
+        return [f for f in linter.lint(write(self.folder / 'AxDataEntityView' / (name + '.xml'), raw)) if 'XPP02' in f]
+
+    def test_names_in_contract(self):
+        self.assertEqual(self.lint(entity_xml(entity='widget', collection='widgets', methods=odata_action('release'))), [])
+
+    def test_entity_and_collection_missing(self):
+        found = self.lint(entity_xml(entity='Widget', collection='Gadgets'))
+        self.assertEqual(len(found), 2, found)
+        self.assertTrue(all('XPP020 error:' in f for f in found), found)
+        self.assertTrue(any("differs only in case" in f and "'widget'" in f for f in found), found)
+
+    def test_short_attribute_name(self):
+        # X++ lets the Attribute suffix be dropped: [SysODataAction(...)] is the same attribute.
+        method = ('<Method><Name>doIt</Name><Source><![CDATA[[SysODataAction("archive", true)]\n'
+                  'public str doIt() { return ""; }]]></Source></Method>')
+        found = self.lint(entity_xml(entity='widget', collection='widgets', methods=method))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("XPP021 warning: OData action 'archive'", found[0])
+
+    def test_names_checked_per_entity(self):
+        write(self.root / 'api' / 'contract.json', json.dumps({'entities': [
+            {'entityName': 'widget', 'entitySetName': 'widgets'},
+            {'entityName': 'part', 'entitySetName': 'parts', 'actions': ['archive']}], 'actions': ['ping']}))
+        found = self.lint(entity_xml(entity='widget', collection='parts'))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('XPP020 error: PublicCollectionName', found[0])
+        self.assertIn("'widgets'", found[0])
+        found = self.lint(entity_xml(entity='widget', collection='widgets', methods=odata_action('archive')))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('XPP021 warning:', found[0])
+        self.assertIn("'part'", found[0])
+        self.assertEqual(self.lint(entity_xml(entity='widget', collection='widgets', methods=odata_action('ping'))), [])
+
+    def test_edmx_names_checked_per_entity(self):
+        (self.root / '.fno-xpp.json').unlink()
+        edmx = write(self.root / 'metadata.xml', '<Edmx><DataServices><Schema Namespace="NAV">'
+                     '<EntityType Name="widget"/><EntityType Name="part"/>'
+                     '<Action Name="archive" IsBound="true"><Parameter Name="bindingParameter" Type="NAV.part"/></Action>'
+                     '<EntityContainer><EntitySet Name="widgets" EntityType="NAV.widget"/><EntitySet Name="parts" EntityType="NAV.part"/>'
+                     '</EntityContainer></Schema></DataServices></Edmx>')
+        with patch.dict(os.environ, {'FNO_XPP_CONTRACT': str(edmx)}):
+            self.assertEqual(len(self.lint(entity_xml(entity='widget', collection='parts'))), 1)
+            self.assertEqual(len(self.lint(entity_xml(entity='widget', collection='widgets', methods=odata_action('archive')))), 1)
+            self.assertEqual(self.lint(entity_xml(entity='part', collection='parts', methods=odata_action('archive'))), [])
+
+    def test_action_missing_is_warning(self):
+        found = self.lint(entity_xml(entity='widget', collection='widgets', methods=odata_action('archive')))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('XPP021 warning:', found[0])
+        self.assertIn("'archive'", found[0])
+
+    def test_private_entity_skipped(self):
+        self.assertEqual(self.lint(entity_xml(public='No', entity='Other', collection='Others')), [])
+
+    def test_no_contract_configured(self):
+        (self.root / '.fno-xpp.json').unlink()
+        self.assertEqual(self.lint(entity_xml(entity='Other', collection='Others')), [])
+
+    def test_unreadable_contract_warns_once(self):
+        write(self.root / '.fno-xpp.json', json.dumps({'contract': 'api/missing.json'}))
+        found = self.lint(entity_xml())
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('XPP020 warning:', found[0])
+        self.assertIn('missing.json', found[0])
+
+    def test_edmx_contract_via_env(self):
+        (self.root / '.fno-xpp.json').unlink()
+        edmx = write(self.root / 'metadata.xml', '<Edmx><DataServices><Schema><EntityType Name="widget"/>'
+                     '<Action Name="release" IsBound="true"/><EntityContainer><EntitySet Name="widgets" EntityType="NAV.widget"/>'
+                     '</EntityContainer></Schema></DataServices></Edmx>')
+        with patch.dict(os.environ, {'FNO_XPP_CONTRACT': str(edmx)}):
+            self.assertEqual(self.lint(entity_xml(entity='widget', collection='widgets', methods=odata_action('release'))), [])
+            self.assertEqual(len(self.lint(entity_xml(entity='widget', collection='widgets', methods=odata_action('post')))), 1)

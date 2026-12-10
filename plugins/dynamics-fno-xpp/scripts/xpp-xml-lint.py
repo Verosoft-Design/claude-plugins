@@ -13,6 +13,8 @@ The checks come from the error tables of the TAG Cursor rules (January 2026) and
 of 143,603 standard XML files on F&O 10.0.46 (scripts/xpp_xml_facts.json). They catch what
 breaks a build or the metadata reader before you ever reach Visual Studio:
 
+  XPP000 warning  repository settings (.fno-xpp.json) can't be read or have a wrong value; the
+                  defaults apply until it's fixed
   XPP001 error    XML is not well-formed
   XPP002 error    `<![CDATA` not followed by `[` ("Metadata element is not readable")
   XPP003 error    root element does not match the Ax* folder
@@ -32,8 +34,18 @@ breaks a build or the metadata reader before you ever reach Visual Studio:
   XPP016 warning  Chain of Command wrapper (calls `next`) with a default parameter value
   XPP017 error    X++ reserved word used as a variable or parameter name (count, index, next, order, ...)
   XPP018 warning  select statement with `order by` after `where`
+  XPP019 error    refers to an object whose name starts with a denied prefix, ignoring case
+                  (default EntAsset: Microsoft's Asset Management); set denyPrefixes in
+                  .fno-xpp.json. Comments and plain X++ string literals don't count; label IDs
+                  and names passed to tableName2Id, className2Id or new MenuFunction do
+  XPP020 error    public data entity whose PublicEntityName or PublicCollectionName isn't in the
+                  API contract, or isn't the pair the contract gives (only when a contract is
+                  configured; see fno_config.py); a warning when the contract can't be read
+  XPP021 warning  OData action ([SysODataAction] or [SysODataActionAttribute]) that isn't an action
+                  of this entity in the API contract
 
 FNO_XPP_LINT=0 disables the hook. FNO_XPP_PREFIX overrides the inferred object prefix.
+FNO_XPP_DENY_PREFIXES and FNO_XPP_CONTRACT override .fno-xpp.json (see scripts/fno_config.py).
 """
 
 from __future__ import annotations
@@ -46,6 +58,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fno_config  # noqa: E402
 import fno_model  # noqa: E402
 
 FACTS = json.loads((Path(__file__).resolve().parent / "xpp_xml_facts.json").read_text(encoding="utf-8"))
@@ -73,6 +86,11 @@ XPP_KEYWORDS = sorted(
 )
 
 CDATA_RE = re.compile(r"<!\[CDATA\[.*?\]\]>", re.DOTALL)
+XML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+# A string literal right after one of these names an object, so XPP019 reads it.
+NAME_ARGUMENT_RE = re.compile(r"(?:\btableName2Id|\bclassName2Id|\bnew\s+MenuFunction)\s*\(\s*\Z", re.IGNORECASE)
+# X++ lets an attribute drop its "Attribute" suffix: [SysODataAction("x", true)] is the same.
+ODATA_ACTION_RE = re.compile(r"\bSysODataAction(?:Attribute)?\s*\(\s*([\"'])(.+?)\1", re.IGNORECASE)
 BAD_CDATA_RE = re.compile(r"<!\[CDATA(?!\[)")
 PROP_RE = re.compile(r"<([A-Za-z][A-Za-z0-9]*)(?:\s+xmlns=\"[^\"]*\")?>(true|false|True|False|Yes|No)</\1>")
 CONTROL_RE = re.compile(r'i:type="(AxForm[A-Za-z0-9]*Control)"')
@@ -110,16 +128,37 @@ def blank_cdata(raw: str) -> str:
     return CDATA_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw)
 
 
-def blank_xpp_comments(src: str) -> str:
-    """Blank // and /* */ comments in X++ source; keep strings and line numbers."""
+def blank_xpp_comments(src: str, strings: bool = False) -> str:
+    """Blank // and /* */ comments in X++ source; keep line numbers. With `strings`, also blank
+    the text of string literals, except label IDs ("@File:Id"), which name a label file, and
+    names passed to tableName2Id, className2Id or new MenuFunction, which name objects."""
     out, i, n = [], 0, len(src)
     while i < n:
         c = src[i]
-        if c in "\"'":
+        verbatim = c == "@" and src[i + 1 : i + 2] in ("\"", "'")
+        if c in "\"'" or verbatim:
+            # @"..." spans lines, a backslash in it is plain text (@"C:\temp\"), and a doubled
+            # quote stays inside it. Other literals end at the line and take \ escapes.
+            start = i
+            if verbatim:
+                i += 1
+                c = src[i]
             j = i + 1
-            while j < n and src[j] != c and src[j] != "\n":
-                j += 2 if src[j] == "\\" else 1
-            out.append(src[i : j + 1])
+            while j < n:
+                if verbatim:
+                    if src[j] == c and src[j + 1 : j + 2] == c:
+                        j += 2
+                        continue
+                    if src[j] == c:
+                        break
+                elif src[j] in (c, "\n"):
+                    break
+                j += 2 if src[j] == "\\" and not verbatim else 1
+            prefix, literal = src[start:i], src[i : j + 1]
+            keep = literal[1:2] == "@" or NAME_ARGUMENT_RE.search(src, max(0, start - 80), start)
+            if strings and not keep:
+                literal = c + re.sub(r"[^\n]", " ", literal[1:-1]) + literal[-1:]
+            out.append(prefix + literal)
             i = j + 1
         elif src.startswith("//", i):
             j = src.find("\n", i)
@@ -135,6 +174,13 @@ def blank_xpp_comments(src: str) -> str:
             out.append(c)
             i += 1
     return "".join(out)
+
+
+def blank_comments(raw: str, strings: bool = False) -> str:
+    """Blank XML comments and the X++ comments inside CDATA sections (and, with `strings`, the
+    text of X++ string literals other than label IDs); keep line numbers."""
+    raw = XML_COMMENT_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw)
+    return CDATA_RE.sub(lambda m: "<![CDATA[" + blank_xpp_comments(m.group(0)[9:-3], strings) + "]]>", raw)
 
 
 def line_at(raw: str, pos: int) -> int:
@@ -176,6 +222,7 @@ class Linter:
         meta = blank_cdata(raw)
 
         microsoft = self.check_outside_model(model_folder)
+        settings = fno_config.load(self.path, self.project_dir)
         self.check_root(root, raw, ax_type, name)
         self.check_property_styles(meta)
         if ax_type in ("AxForm", "AxFormExtension"):
@@ -190,6 +237,11 @@ class Linter:
         if not microsoft:
             self.check_registration(model_folder, ax_type, name)
             self.check_prefix(root, raw, model_folder, ax_type, name)
+            for err in settings.errors:
+                self.add(1, "XPP000", "warning", f"repository settings: {err}")
+            self.check_denied(raw, settings)
+            if ax_type == "AxDataEntityView":
+                self.check_contract(root, raw, settings)
         return self.findings
 
     # -- structure ---------------------------------------------------------------------------
@@ -316,6 +368,88 @@ class Linter:
                                  "`order by`/`group by` must come before `where` in an X++ select ('join' expected)")
                         break
 
+    # -- repository settings: deny-list and API contract ---------------------------------------
+
+    def check_denied(self, raw: str, settings: "fno_config.Config") -> None:
+        """XPP019. Names (objects, extensions, references, label IDs) that start with a denied prefix."""
+        if not settings.deny_prefixes:
+            return
+        # X++ identifiers ignore case. Plain string literals are text, not references.
+        pattern = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(map(re.escape, settings.deny_prefixes)) + r")[A-Za-z0-9_]*",
+                             re.IGNORECASE)
+        text = blank_comments(raw, strings=True)
+        first: dict[str, int] = {}
+        for m in pattern.finditer(text):
+            first.setdefault(m.group(0), m.start())
+        if not first:
+            return
+        names = sorted(first, key=first.get)
+        shown = ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+        self.add(line_at(text, first[names[0]]), "XPP019", "error",
+                 f"uses objects this repository doesn't allow: {shown} (prefixes "
+                 f"{', '.join(settings.deny_prefixes)}, from {settings.deny_origin}). Build your own objects "
+                 "instead of extending or referencing these; change denyPrefixes in .fno-xpp.json only "
+                 "if the decision changed")
+
+    def check_contract(self, root: ET.Element, raw: str, settings: "fno_config.Config") -> None:
+        """XPP020/XPP021. A public data entity's names and OData actions must be in the API contract."""
+        if settings.contract_path is None:
+            return
+        public = child(root, "IsPublic")
+        if public is None or (public.text or "").strip() != "Yes":
+            return
+        try:
+            contract = fno_config.load_contract(settings.contract_path)
+        except fno_config.ContractError as exc:
+            self.add(1, "XPP020", "warning", f"the API contract can't be checked: {exc}")
+            return
+        cname = settings.contract_path.name
+        names = {}
+        for prop in ("PublicEntityName", "PublicCollectionName"):
+            el = child(root, prop)
+            names[prop] = (el.text or "").strip() if el is not None else ""
+        entity, collection = names["PublicEntityName"], names["PublicCollectionName"]
+
+        def case_hint(value: str, known: set[str]) -> str:
+            near = sorted(n for n in known if n.lower() == value.lower())
+            return f"; it differs only in case from '{near[0]}'" if near else ""
+
+        grow = ". Use the reference API's name, or add it to the contract first if the API is meant to grow"
+        if entity not in contract.entity_types:
+            self.add(line_of(raw, "<PublicEntityName>"), "XPP020", "error",
+                     f"PublicEntityName '{entity}' is not an entity type in the API contract {cname}"
+                     f"{case_hint(entity, contract.entity_types) or grow}")
+        paired = contract.sets_of_type.get(entity)
+        if collection not in contract.entity_sets:
+            self.add(line_of(raw, "<PublicCollectionName>"), "XPP020", "error",
+                     f"PublicCollectionName '{collection}' is not an entity set in the API contract {cname}"
+                     f"{case_hint(collection, contract.entity_sets) or grow}")
+        elif paired and collection not in paired:
+            owners = sorted(t for t, sets in contract.sets_of_type.items() if collection in sets)
+            self.add(line_of(raw, "<PublicCollectionName>"), "XPP020", "error",
+                     f"PublicCollectionName '{collection}' is the set of entity type '{owners[0] if owners else '?'}' "
+                     f"in the API contract {cname}; entity type '{entity}' pairs with "
+                     + ", ".join(f"'{s}'" for s in sorted(paired)))
+
+        # Actions: the entity's own, or ones the contract ties to no entity. For an entity the
+        # contract doesn't know (already XPP020), fall back to every action name.
+        if entity in contract.entity_types:
+            allowed = contract.actions_of_type.get(entity, set()) | contract.unbound_actions
+        else:
+            allowed = contract.actions
+        code = blank_comments(raw)
+        for m in ODATA_ACTION_RE.finditer(code):
+            action = m.group(2)
+            if action in allowed:
+                continue
+            owners = sorted(t for t, acts in contract.actions_of_type.items() if action in acts)
+            if owners:
+                where = f"; the contract has it on entity type '{owners[0]}', not on '{entity}'"
+            else:
+                where = case_hint(action, allowed)
+            self.add(line_at(code, m.start()), "XPP021", "warning",
+                     f"OData action '{action}' is not an action of '{entity}' in the API contract {cname}{where}")
+
     # -- model boundaries --------------------------------------------------------------------
 
     def check_outside_model(self, model_folder: Path) -> bool:
@@ -364,7 +498,7 @@ class Linter:
         if is_extension:
             if "." not in name:
                 self.add(1, "XPP013", "warning", f"extension {name} should be named <BaseObject>.<ModelOrSuffix>, "
-                         "e.g. EntAssetObjectTable.TheAssetGuardian")
+                         "e.g. CustTable.<Model>")
             if prefix and ax_type == "AxTableExtension":
                 for fld in descendants(root, "AxTableField"):
                     nm = child(fld, "Name")

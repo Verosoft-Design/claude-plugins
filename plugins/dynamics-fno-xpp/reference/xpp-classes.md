@@ -2,6 +2,8 @@
 
 Ported from TAG's Cursor rule `fno-xpp-patterns.mdc` (January 2026). Notes marked **Checked 2026-10-29** were verified on F&O 10.0.46 (see `xpp-core.md`).
 
+> Many examples below extend Asset Management objects (`EntAssetWorkOrderTable`, `EntAssetObjectTable`) from the earlier TAG model. The patterns hold; the names don't: TAG no longer uses Asset Management, and lint XPP019 rejects `EntAsset*` by default. Put your own tables and forms in their place.
+
 ## X++ Event Handler Patterns
 
 ### Event Handlers Must Be in Separate Classes
@@ -321,6 +323,8 @@ public static TransDate getLastWorkOrderDate(RefRecId _assetId)
 ---
 
 ## Asset Management Module Reference
+
+> Legacy. TAG doesn't use Asset Management (decision of 2026-12-10): lint XPP019 rejects `EntAsset*` by default. Kept for reading the earlier model only.
 
 ### EntAssetObjectTable (Asset Master)
 Key fields to know:
