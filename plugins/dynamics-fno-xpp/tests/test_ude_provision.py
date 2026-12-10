@@ -5,18 +5,24 @@ module whose objects have the properties module 2.0.220 builds (CreateEnvironmen
 CreateTemplateObject, CreateHttpResponse): the environment URL is only under
 Internal.properties.linkedEnvironmentMetadata.instanceUrl, and a failed or timed-out create
 returns an object with a Code instead of throwing. The pac path runs against a fake pac.
+The -Tool Api path runs against a fake az and a local HTTP server that answers with the shapes
+a real tenant returned on 2026-12-10 (admin environment list with nextLink, sandbox templates
+grouped by type, locations, currencies, tenant capacity).
 
 Needs PowerShell: FNO_PWSH, or pwsh or powershell on PATH; skipped otherwise. The script under
 test is a copy that skips the Windows PowerShell edition check and calls the stand-ins by path,
-so a real pac or module on the machine is never used.
+so a real pac, module, az or tenant is never used.
 """
+import http.server
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
+import urllib.parse
 
 from fixtures import SCRIPTS, write
 
@@ -64,7 +70,7 @@ function New-AdminPowerAppEnvironment {
         [switch]$ProvisionDatabase, [string]$CurrencyName, [string]$LanguageName, [string[]]$Templates,
         [object]$TemplateMetadata, [string]$SecurityGroupId = $null, [string]$DomainName = $null,
         [string]$Description = $null, [bool]$WaitUntilFinished = $true, [int]$TimeoutInMinutes = 10080)
-    Add-Call ([pscustomobject]@{ DisplayName = $DisplayName; DomainName = $DomainName; TimeoutInMinutes = $TimeoutInMinutes
+    Add-Call ([pscustomobject]@{ DisplayName = $DisplayName; DomainName = $DomainName; TimeoutInMinutes = $TimeoutInMinutes; CurrencyName = $CurrencyName
             EnvironmentSku = $EnvironmentSku; LocationName = $LocationName; Templates = @($Templates)
             ProvisionDatabase = [bool]$ProvisionDatabase; TemplateMetadata = $TemplateMetadata })
     $state = Read-State
@@ -127,13 +133,38 @@ Write-Output "unknown pac verb: $($a -join ' ')"
 exit 3
 '''
 
+FAKE_AZ = r'''
+# Stand-in for az account get-access-token: prints a fake token, or fails like a signed-out az.
+$a = @($args)
+Add-Content -LiteralPath $env:FNO_TEST_CALLS -Value (ConvertTo-Json -InputObject (@('az') + $a) -Compress)
+if ($env:FNO_TEST_AZ_FAIL) { exit 1 }
+$resource = $a[[array]::IndexOf($a, '--resource') + 1]
+'fake-token-' + ($resource -replace '[^a-z]', '')
+exit 0
+'''
+
 # The copy under test: no edition check, stand-ins by path. Each pair must match exactly once.
 SUBSTITUTIONS = [
-    ("if ($PSVersionTable.PSEdition -ne 'Desktop') {", 'if ($false) {'),
+    ("if ($Tool -eq 'PowerShell' -and $PSVersionTable.PSEdition -ne 'Desktop') {", 'if ($false) {'),
     ('Get-Command pac -ErrorAction SilentlyContinue', 'Get-Command $env:FNO_TEST_PAC -ErrorAction SilentlyContinue'),
     ("Invoke-Native 'pac' $PacArgs", 'Invoke-Native $env:FNO_TEST_PAC $PacArgs'),
     ('    Import-Module Microsoft.PowerApps.Administration.PowerShell\n', '    Import-Module $env:FNO_TEST_MODULE\n'),
+    ('Get-Command az -ErrorAction SilentlyContinue', 'Get-Command $env:FNO_TEST_AZ -ErrorAction SilentlyContinue'),
+    ("Invoke-Native 'az' $azArgs", 'Invoke-Native $env:FNO_TEST_AZ $azArgs'),
+    ("$BapBase = 'https://api.bap.microsoft.com'", '$BapBase = $env:FNO_TEST_API'),
+    ("$PpApiBase = 'https://api.powerplatform.com'", '$PpApiBase = $env:FNO_TEST_API'),
+    ('$PollSeconds = 60', '$PollSeconds = 1'),
+    ('$clock.Elapsed.TotalMinutes -ge $WaitMinutes) { throw', '$clock.Elapsed.TotalSeconds -ge 3) { throw'),
 ]
+
+
+def script_copy(root):
+    source = (SCRIPTS / 'ude-provision.ps1').read_text(encoding='utf-8')
+    for old, new in SUBSTITUTIONS:
+        if source.count(old) != 1:
+            raise AssertionError(f'expected once in ude-provision.ps1: {old}')
+        source = source.replace(old, new)
+    return write(root / 'ude.ps1', source)
 
 
 def raw_env(n, display_name, domain, sku='Sandbox', url=True):
@@ -160,11 +191,7 @@ class UdeProvisionTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        source = (SCRIPTS / 'ude-provision.ps1').read_text(encoding='utf-8')
-        for old, new in SUBSTITUTIONS:
-            self.assertEqual(source.count(old), 1, old)
-            source = source.replace(old, new)
-        self.script = write(self.root / 'ude.ps1', source)
+        self.script = script_copy(self.root)
         module = write(self.root / 'modules' / 'Microsoft.PowerApps.Administration.PowerShell'
                        / 'Microsoft.PowerApps.Administration.PowerShell.psm1', FAKE_MODULE)
         self.state = self.root / 'state.json'
@@ -201,15 +228,16 @@ class UdeProvisionTests(unittest.TestCase):
     # -- -Tool PowerShell ----------------------------------------------------------------------
 
     def test_creates_with_domain_and_timeout_and_finds_the_url(self):
-        r, out = self.run_ps('-WaitMinutes', '90', '-Apply')
+        r, out = self.run_ps('-WaitMinutes', '90', '-Currency', 'CAD', '-Apply')
         self.assertEqual(r.returncode, 0, out)
         (call,) = self.recorded_calls()
         self.assertEqual(call['DisplayName'], self.NAME)
         self.assertEqual(call['DomainName'], self.NAME)
         self.assertEqual(call['TimeoutInMinutes'], 90)
+        self.assertEqual(call['CurrencyName'], 'CAD')
         self.assertEqual((call['EnvironmentSku'], call['LocationName'], call['Templates']), ('Sandbox', 'canada', ['D365_FinOps_Finance']))
         self.assertTrue(call['ProvisionDatabase'])
-        self.assertIn('DevToolsEnabled=true', json.dumps(call['TemplateMetadata']))
+        self.assertIn('DevToolsEnabled=true|DemoDataEnabled=false', json.dumps(call['TemplateMetadata']))
         entry = self.lane_entry()
         self.assertEqual(entry['url'], f'https://{self.NAME}.crm.example.invalid/')
         self.assertTrue(entry['environmentId'])
@@ -220,7 +248,7 @@ class UdeProvisionTests(unittest.TestCase):
         r, out = self.run_ps('-Apply')
         self.assertEqual(r.returncode, 2, out)
         self.assertIn('returned 400', out)
-        self.assertNotIn('create returned.', out)
+        self.assertNotIn('create returned', out)
         self.assertTrue(self.lane_entry()['status'].startswith('missing'))
 
     def test_timeout_object_from_create_is_a_failure(self):
@@ -286,6 +314,200 @@ class UdeProvisionTests(unittest.TestCase):
         r, out = self.run_ps('-Apply', tool='pac')
         self.assertEqual(r.returncode, 2, out)
         self.assertTrue(self.lane_entry()['status'].startswith('URL unknown'), out)
+
+
+# -- -Tool Api: a local stand-in for the Power Platform admin API and the Power Platform API -----
+
+BAP = '/providers/Microsoft.BusinessAppPlatform'
+
+
+def api_env(n, display_name, domain, sku='Sandbox', fno=True, state='Succeeded'):
+    """An environment as GET /scopes/admin/environments returned it (fields trimmed)."""
+    name = f'00000000-0000-0000-0000-0000000000e{n}'
+    props = {'displayName': display_name, 'environmentSku': sku, 'provisioningState': state,
+             'linkedEnvironmentMetadata': {'domainName': domain, 'instanceUrl': f'https://{domain}.crm.example.invalid/'}}
+    if fno:
+        props['finOpsMetadata'] = {'type': 'Internal', 'id': '00000000-0000-0000-0000-0000000000f0',
+                                   'url': f'https://{domain}.operations.example.invalid/', 'scaleUnits': []}
+    return {'id': f'{BAP}/environments/{name}', 'name': name, 'location': 'unitedstates', 'properties': props}
+
+
+def capacity_row(kind, total, rated, status='Available'):
+    return {'capacityType': kind, 'capacityUnits': 'MB', 'totalCapacity': total, 'maxCapacity': 0.0,
+            'consumption': {'actual': rated, 'rated': rated}, 'status': status, 'overflowCapacity': []}
+
+
+class FakePowerPlatform(http.server.ThreadingHTTPServer):
+    def __init__(self):
+        super().__init__(('127.0.0.1', 0), FakePowerPlatformHandler)
+        self.base = f'http://127.0.0.1:{self.server_address[1]}'
+        self.calls = []
+        self.environments = []
+        self.mode = 'Region'
+        self.finops_total = 102400.0
+        self.create_fno = True
+
+    def answer(self, method, path, query, body):
+        if method == 'GET' and path == f'{BAP}/scopes/admin/environments':
+            # Two pages when there are two environments or more, so nextLink is followed.
+            if 'page=2' in query:
+                return 200, {'value': self.environments[1:]}
+            page = {'value': self.environments[:1]}
+            if len(self.environments) > 1:
+                page['nextLink'] = f'{self.base}{path}?api-version=2021-04-01&page=2'
+            return 200, page
+        if method == 'GET' and path == f'{BAP}/locations/unitedstates/templates':
+            finance = {'name': 'D365_FinOps_Finance', 'location': 'unitedstates',
+                       'properties': {'displayName': 'Finance', 'isDisabled': False}}
+            scm = {'name': 'D365_FinOps_SCM', 'location': 'unitedstates',
+                   'properties': {'displayName': 'Supply Chain Management', 'isDisabled': True,
+                                  'disabledReason': {'code': 'DynamicsEntitlementMissing', 'message': 'licence missing'}}}
+            sample = {'name': 'D365_CDSSampleApp', 'location': 'unitedstates',
+                      'properties': {'displayName': 'Sample App', 'isDisabled': False}}
+            return 200, {'standard': [], 'developer': [sample], 'production': [finance, scm], 'sandbox': [finance, scm, sample]}
+        if method == 'GET' and path == f'{BAP}/locations/unitedstates/environmentCurrencies':
+            return 200, {'value': [{'name': code, 'properties': {'code': code}} for code in ('CAD', 'USD')]}
+        if method == 'GET' and path == '/environmentmanagement/provisioning/locations':
+            return 200, {'locationSelectionMode': self.mode, 'macroRegions': [],
+                         'collection': [{'name': 'unitedstates', 'isDisabled': False, 'canProvisionDatabase': True}]}
+        if method == 'GET' and path == '/licensing/tenantCapacity':
+            return 200, {'licenseModelType': 'StorageDriven',
+                         'capacitySummary': {'finOpsStatusMessage': 'Finance and Operations reporting is in preview.'},
+                         'tenantCapacities': [capacity_row('Database', 356615.4, 50571.3), capacity_row('File', 7057614.8, 239457.5),
+                                              capacity_row('FinOpsDatabase', self.finops_total, 19462.8,
+                                                           'Available' if self.finops_total > 19462.8 else 'NotAvailable')]}
+        if method == 'POST' and path == '/environmentmanagement/provisioning/environments':
+            meta = body['linkedEnvironmentMetadata']
+            self.environments.append(api_env(len(self.environments) + 1, body['displayName'], meta['domainName'], fno=self.create_fno))
+            return 202, {}
+        return 404, {'error': {'code': 'NotFound', 'message': f'{method} {path}'}}
+
+
+class FakePowerPlatformHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.reply('GET')
+
+    def do_POST(self):
+        self.reply('POST')
+
+    def reply(self, method):
+        url = urllib.parse.urlsplit(self.path)
+        length = int(self.headers.get('Content-Length') or 0)
+        body = json.loads(self.rfile.read(length)) if length else None
+        self.server.calls.append({'method': method, 'path': url.path, 'query': url.query,
+                                  'auth': self.headers.get('Authorization'), 'body': body})
+        status, payload = self.server.answer(method, url.path, url.query, body)
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+@unittest.skipUnless(PWSH, 'PowerShell not found: set FNO_PWSH or put pwsh on PATH')
+class UdeProvisionApiTests(unittest.TestCase):
+    LANE, NAME = 'dev1', 'fnot-dev1'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.script = script_copy(self.root)
+        self.server = FakePowerPlatform()
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.calls = self.root / 'calls.jsonl'
+        self.lanes = self.root / 'lanes' / 'ude-lanes.json'
+        self.env = os.environ.copy()
+        self.env.update({
+            'FNO_TEST_AZ': str(write(self.root / 'bin' / 'az.ps1', FAKE_AZ)), 'FNO_TEST_API': self.server.base,
+            'FNO_TEST_CALLS': str(self.calls), 'NO_PROXY': '127.0.0.1', 'no_proxy': '127.0.0.1',
+            'POWERSHELL_TELEMETRY_OPTOUT': '1', 'POWERSHELL_UPDATECHECK': 'Off'})
+
+    def run_api(self, *extra, env=None, currency='CAD'):
+        args = ['-Tool', 'Api', '-Lanes', self.LANE, '-NamePrefix', 'fnot', '-Template', 'D365_FinOps_Finance',
+                '-Region', 'unitedstates', '-Currency', currency, '-LanesFile', str(self.lanes), *extra]
+        r = subprocess.run([PWSH, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(self.script), *args],
+                           text=True, capture_output=True, cwd=self.root, env=self.env | (env or {}), timeout=120)
+        out = r.stdout + r.stderr
+        self.assertNotIn('fake-token', out)
+        return r, out
+
+    def posts(self):
+        return [c for c in self.server.calls if c['method'] == 'POST']
+
+    def test_reads_capacity_and_stops_without_operations_capacity(self):
+        self.server.finops_total = 0.0
+        self.server.environments = [api_env(1, 'Finance sandbox', 'fin-sandbox'), api_env(2, 'Plain', 'plain', fno=False)]
+        r, out = self.run_api('-Apply')
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn('D365_FinOps_SCM  Supply Chain Management (disabled: DynamicsEntitlementMissing)', out)
+        self.assertNotIn('D365_CDSSampleApp', out)
+        self.assertIn('2 environment(s); 1 with finance and operations apps.', out)
+        self.assertIn('Operations database capacity: -19.01 GB available, 1 GB needed.', out)
+        self.assertIn('reporting is in preview', out)
+        self.assertEqual(self.posts(), [])
+        self.assertTrue(any('page=2' in c['query'] for c in self.server.calls), 'nextLink not followed')
+        tokens = {c['path'].split('/')[1]: c['auth'] for c in self.server.calls}
+        self.assertEqual(tokens['providers'], 'Bearer fake-token-httpsservicepowerappscom')
+        self.assertEqual(tokens['licensing'], 'Bearer fake-token-httpsapipowerplatformcom')
+        self.assertFalse(self.lanes.exists())
+
+    def test_capacity_given_by_hand_replaces_the_api_figure(self):
+        self.server.finops_total = 0.0
+        r, out = self.run_api('-AvailableOperationsDbGB', '20')
+        self.assertEqual(r.returncode, 0, out)
+        self.assertIn('-AvailableOperationsDbGB 20 given: it replaces what the API reports (-19.01 GB)', out)
+
+    def test_creates_sandbox_with_dev_tools_and_records_it(self):
+        r, out = self.run_api('-Apply')
+        self.assertEqual(r.returncode, 0, out)
+        (post,) = self.posts()
+        self.assertEqual(post['body'], {
+            'displayName': self.NAME, 'environmentSku': 'Sandbox', 'databaseType': 'CommonDataService', 'location': 'unitedstates',
+            'linkedEnvironmentMetadata': {
+                'baseLanguageCode': 1033, 'currency': {'code': 'CAD'}, 'domainName': self.NAME, 'templates': ['D365_FinOps_Finance'],
+                'templateMetadata': {'PostProvisioningPackages': [{
+                    'applicationUniqueName': 'msdyn_FinanceAndOperationsProvisioningAppAnchor',
+                    'parameters': 'DevToolsEnabled=true|DemoDataEnabled=false'}]}}})
+        self.assertIn('create returned after', out)
+        entry = json.loads(self.lanes.read_text(encoding='utf-8-sig'))[self.LANE]
+        self.assertEqual((entry['status'], entry['url']), ('ready', f'https://{self.NAME}.crm.example.invalid/'))
+        self.assertTrue(entry['environmentId'])
+        r, out = self.run_api()
+        self.assertEqual(r.returncode, 0, out)
+        self.assertIn('reuse (in lanes file)', out)
+
+    def test_create_that_never_gets_fno_times_out(self):
+        self.server.create_fno = False
+        r, out = self.run_api('-Apply')   # the copy under test waits 3 seconds, not -WaitMinutes
+        self.assertEqual(r.returncode, 2, out)
+        self.assertIn('not ready after', out)
+        self.assertTrue(json.loads(self.lanes.read_text(encoding='utf-8-sig'))[self.LANE]['status'].startswith('finance and operations apps still installing'), out)
+
+    def test_same_name_without_fno_stops_before_creating(self):
+        self.server.environments = [api_env(1, self.NAME, self.NAME, fno=False, state='Creating')]
+        r, out = self.run_api('-Apply')
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn('exists but has no finance and operations apps yet', out)
+        self.assertEqual(self.posts(), [])
+
+    def test_currency_macro_region_and_sign_in_are_checked(self):
+        r, out = self.run_api(currency='XYZ')
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("-Currency 'XYZ' isn't offered in unitedstates", out)
+        self.server.mode = 'MacroRegion'
+        r, out = self.run_api()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn('provisions by macro region', out)
+        r, out = self.run_api(env={'FNO_TEST_AZ_FAIL': '1'})
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn('az login', out)
 
 
 if __name__ == '__main__':

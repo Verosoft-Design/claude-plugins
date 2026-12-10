@@ -10,8 +10,9 @@ Administrator role, and records lane -> environment in a lanes file for the agen
 
 Checks first, and changes nothing if one fails:
   - templates: lists the D365_FinOps_* templates the tenant offers (pac admin
-    list-app-templates, or Get-AdminPowerAppCdsDatabaseTemplates) and stops if -Template is
-    missing, not offered or disabled. There is no default template: the licence decides it.
+    list-app-templates, Get-AdminPowerAppCdsDatabaseTemplates, or the admin API's sandbox
+    templates for -Tool Api) and stops if -Template is missing, not offered or disabled. There
+    is no default template: the licence decides it.
   - existing environments: looks up every environment in the tenant, not only those with
     finance and operations apps, by display name and by domain. A lane is reused without
     asking only when its environment is a Sandbox with the expected domain and finance and
@@ -22,9 +23,10 @@ Checks first, and changes nothing if one fails:
     failed) always stops the run, so a rerun after a timeout never creates a second one.
   - capacity: each new environment needs at least 1 GB of available Operations database
     capacity and 1 GB of available Dataverse database capacity (Microsoft Learn's documented
-    minimum; a real UDE grows beyond it). Learn documents no API or cmdlet that returns tenant
-    capacity, so you pass the available numbers from the Power Platform admin center:
-    Licensing > Capacity add-ons > Summary (Dataverse) and the Finance and Operations page.
+    minimum; a real UDE grows beyond it). -Tool Api reads both from the Power Platform API
+    (GET /licensing/tenantCapacity: entitled minus rated use). With pac or PowerShell you pass
+    the available numbers from the Power Platform admin center: Licensing > Capacity add-ons >
+    Summary (Dataverse) and the Finance and Operations page.
   - lanes file: refuses a path inside a git work tree unless git ignores it, and an existing
     file that isn't valid JSON.
 
@@ -38,7 +40,9 @@ Licence -> template (Learn, "Provision a new environment with an ERP-based templ
   Dynamics 365 Commerce (trials only)                 -> D365_FinOps_Commerce
 
 Microsoft's notes this script follows:
-  - Use Windows PowerShell, not PowerShell 7 (unified developer experience FAQ).
+  - Use Windows PowerShell, not PowerShell 7 (unified developer experience FAQ). The script
+    enforces it for -Tool PowerShell, the admin module's path. pac is a program of its own and
+    -Tool Api makes plain REST calls; the -Tool Api checks were run from PowerShell 7.
   - Power Platform Administrator / Dynamics 365 Administrator roles don't need a full licence,
     but the tenant must own the licence behind the template.
   - Display names must be globally unique and under 20 characters (provisioning tutorial).
@@ -51,10 +55,13 @@ Microsoft's notes this script follows:
     checks it.
   - --enable-dev-tools, --enable-demo-data and --enable-test-modules are preview flags.
 
-Status: written from Microsoft Learn (2026-12-10), not yet run against a tenant
-("verified: pending"). The JSON that pac returns isn't documented field by field, so the
-script finds environments by display name across whatever fields pac returns, and reads the
-type and URL from the usual field names.
+Status: the -Tool Api checks ran against a real tenant on 2026-12-10 and stopped at the
+capacity check (no Operations database capacity), so no create has run yet with any tool
+("verified: pending" for provisioning). The response shapes the -Tool Api code reads
+(environments, sandbox templates, locations, currencies, tenant capacity) are the ones that
+tenant returned. The JSON that pac returns isn't documented field by field, so the script finds
+environments by display name across whatever fields pac returns, and reads the type and URL
+from the usual field names.
 
 Exit codes: 0 done (or dry run passed), 1 a check failed (nothing created), 2 a create or an
 assignment failed part-way (see the lanes file and the log).
@@ -78,25 +85,41 @@ for -Region, or for pac's default region when only -MacroRegion is given.
 .PARAMETER MacroRegion
 asia-pacific, emea, eu-efta, europe-uk, north-america or the-americas (pac only).
 
+.PARAMETER Currency
+Currency code for the new environments, e.g. CAD or USD. Required with -Tool Api, which checks
+that the region offers it.
+
 .PARAMETER Developers
 Hashtable lane -> UPN or Entra object ID of the account that lane's agent signs in with.
 Lanes without an entry get no user assignment (assign one later).
 
 .PARAMETER AvailableOperationsDbGB
-Available finance and operations database capacity, from the admin center.
+Available finance and operations database capacity, from the admin center. With -Tool Api the
+script reads it; a value passed here wins (Learn lists licences the finance and operations
+capacity report leaves out).
 
 .PARAMETER AvailableDataverseDbGB
-Available Dataverse database capacity, from the admin center.
+Available Dataverse database capacity, from the admin center. Read by -Tool Api, as above.
 
 .PARAMETER PerEnvironmentGB
 Capacity to reserve per new environment, for each of the two databases. Default 1 (the
 documented minimum); raise it to what your existing UDEs actually use.
 
 .PARAMETER Tool
-pac (default, Power Platform CLI) or PowerShell (Microsoft.PowerApps.Administration.PowerShell).
+pac (default, Power Platform CLI), PowerShell (Microsoft.PowerApps.Administration.PowerShell)
+or Api.
 With PowerShell the script can't tell whether an environment has finance and operations apps,
 so it reuses an existing environment only for lanes named in -ReuseExisting. It reads the
 environment URL from the module's raw API object (Internal.properties.linkedEnvironmentMetadata).
+Api calls the Power Platform admin API and the Power Platform API with tokens from the Azure
+CLI's sign-in (az login as a Power Platform administrator; no pac sign-in or app registration).
+Tokens stay in memory and are never printed. An environment has finance and operations apps
+when the admin API returns finOpsMetadata for it. It creates through Learn's Provision New
+Environment call (location, not macro region) and polls the environment list until the
+environment is Succeeded with finance and operations apps.
+
+.PARAMETER TenantId
+-Tool Api: the directory to get tokens for, when it isn't az's default subscription's tenant.
 
 .PARAMETER DemoData
 Install demo data. Off by default.
@@ -128,6 +151,10 @@ Create environments and assign users. Without it, nothing is changed.
 powershell -NoProfile -File ude-provision.ps1 -Lanes lane1,lane2 -NamePrefix fnodev -Region canada -AvailableOperationsDbGB 40 -AvailableDataverseDbGB 25
 
 .EXAMPLE
+# With the Azure CLI's sign-in instead of pac (reads capacity itself; dry run):
+pwsh -NoProfile -File ude-provision.ps1 -Tool Api -Lanes dev1 -NamePrefix fnodev -Template D365_FinOps_Finance -Region unitedstates -Currency USD
+
+.EXAMPLE
 # From a Windows PowerShell 5.1 session (a hashtable can't be passed through powershell -File):
 .\ude-provision.ps1 -Lanes lane1,lane2 -NamePrefix fnodev -Template <D365_FinOps_* from the dry run> -MacroRegion north-america -AvailableOperationsDbGB 40 -AvailableDataverseDbGB 25 -PerEnvironmentGB 5 -Developers @{lane1='agent1@contoso.com'; lane2='agent2@contoso.com'} -TestModules -Apply
 #>
@@ -143,7 +170,8 @@ param(
     [double]$AvailableOperationsDbGB = -1,
     [double]$AvailableDataverseDbGB = -1,
     [double]$PerEnvironmentGB = 1,
-    [ValidateSet('pac', 'PowerShell')][string]$Tool = 'pac',
+    [ValidateSet('pac', 'PowerShell', 'Api')][string]$Tool = 'pac',
+    [string]$TenantId = '',
     [switch]$DemoData,
     [switch]$TestModules,
     [string[]]$ReuseExisting = @(),
@@ -155,6 +183,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $FnoAnchor = 'msdyn_FinanceAndOperationsProvisioningAppAnchor'
 $KnownTemplates = @('D365_FinOps_Finance', 'D365_FinOps_SCM', 'D365_FinOps_ProjOps', 'D365_FinOps_Commerce')
+# -Tool Api: the Power Platform admin API (BAP), the Power Platform API, and the token resources.
+$BapBase = 'https://api.bap.microsoft.com'
+$PpApiBase = 'https://api.powerplatform.com'
+$BapResource = 'https://service.powerapps.com/'
+$PpApiResource = 'https://api.powerplatform.com'
+$PollSeconds = 60
+$script:Tokens = @{}
+$script:ApiEnvironments = @()
 
 function Fail([string]$Message) {
     Write-Host "CHECK FAILED: $Message" -ForegroundColor Red
@@ -209,6 +245,50 @@ function Invoke-PacJson([string[]]$PacArgs) {
     return $list
 }
 
+# -Tool Api: a token from the Azure CLI's sign-in, kept in memory, never printed.
+function Get-ApiToken([string]$Resource) {
+    if (-not $script:Tokens.ContainsKey($Resource)) {
+        $azArgs = @('account', 'get-access-token', '--resource', $Resource, '--query', 'accessToken', '--output', 'tsv')
+        if ($TenantId) { $azArgs += @('--tenant', $TenantId) }
+        $r = Invoke-Native 'az' $azArgs
+        # Only stderr goes into the message: stdout is the token.
+        if ($r.Code -ne 0 -or -not "$($r.Out)".Trim()) { throw "az account get-access-token --resource $Resource failed (exit $($r.Code)): $($r.Err)" }
+        $script:Tokens[$Resource] = "$($r.Out)".Trim()
+    }
+    return $script:Tokens[$Resource]
+}
+
+# -Tool Api: one call. Returns the status, the headers and the parsed JSON body; throws with the
+# service's error body on an HTTP error (Invoke-WebRequest throws on 4xx and 5xx in both editions).
+function Invoke-Api([string]$Method, [string]$Url, [string]$Resource, $Body = $null) {
+    $request = @{ Method = $Method; Uri = $Url; UseBasicParsing = $true
+        Headers = @{ Authorization = "Bearer $(Get-ApiToken $Resource)"; Accept = 'application/json' } }
+    if ($null -ne $Body) { $request.Body = ($Body | ConvertTo-Json -Depth 20); $request.ContentType = 'application/json' }
+    try { $response = Invoke-WebRequest @request }
+    catch {
+        $status = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 'no answer' }
+        $detail = if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+        throw "$Method $(([System.Uri]$Url).AbsolutePath) failed (HTTP $status): $detail"
+    }
+    $json = $null
+    if ($response.Content -is [string] -and $response.Content.Trim()) { $json = $response.Content | ConvertFrom-Json }
+    return [pscustomobject]@{ Status = [int]$response.StatusCode; Headers = $response.Headers; Json = $json }
+}
+
+# -Tool Api: an admin API environment, flattened to the fields the checks read. The domain is
+# left out on purpose: Test-HasName matches any field, and a domain match isn't a name match.
+function ConvertFrom-ApiEnvironment($Raw) {
+    $p = $Raw.properties
+    return [pscustomobject]@{
+        EnvironmentId     = "$($Raw.name)"
+        DisplayName       = "$($p.displayName)"
+        EnvironmentUrl    = "$($p.linkedEnvironmentMetadata.instanceUrl)"
+        Type              = "$($p.environmentSku)"
+        ProvisioningState = "$($p.provisioningState)"
+        HasFno            = [bool]$p.finOpsMetadata
+    }
+}
+
 function Get-Prop($Item, [string[]]$Names) {
     if ($null -eq $Item) { return $null }
     foreach ($n in $Names) {
@@ -242,10 +322,26 @@ function Get-Domain([string]$Url) {
 
 function Get-AllEnvironments {
     if ($Tool -eq 'pac') { return Invoke-PacJson @('admin', 'list', '--json') }
+    if ($Tool -eq 'Api') {
+        $list = @()
+        $url = "$BapBase/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2021-04-01"
+        while ($url) {
+            $page = (Invoke-Api 'GET' $url $BapResource).Json
+            $list += @($page.value | Where-Object { $_ } | ForEach-Object { ConvertFrom-ApiEnvironment $_ })
+            $url = "$($page.nextLink)"
+        }
+        $script:ApiEnvironments = $list
+        return $list
+    }
     return @(Get-AdminPowerAppEnvironment)
 }
 
 function Get-FnoEnvironmentIds {
+    if ($Tool -eq 'Api') {
+        # From the list Get-AllEnvironments just read: finOpsMetadata marks finance and operations apps.
+        $ids = @($script:ApiEnvironments | Where-Object { $_.HasFno } | ForEach-Object { $_.EnvironmentId })
+        return , $ids
+    }
     if ($Tool -ne 'pac') { return $null }   # unknown with the PowerShell module
     $ids = @(Invoke-PacJson @('admin', 'list', '--application', $FnoAnchor, '--json') | ForEach-Object { Get-EnvId $_ } | Where-Object { $_ })
     return , $ids   # the comma keeps an empty list a list (not $null, which means unknown)
@@ -262,6 +358,16 @@ function Get-OfferedTemplates {
             if ($line -match '^\s*(D365_FinOps_\w+)\s.*\s(True|False)\s*$') {
                 $rows += [pscustomobject]@{ Name = $Matches[1]; Disabled = ($Matches[2] -eq 'True'); Line = $line.Trim() }
             }
+        }
+    } elseif ($Tool -eq 'Api') {
+        # The admin API groups templates by environment type; a UDE is a Sandbox.
+        $groups = (Invoke-Api 'GET' "$BapBase/providers/Microsoft.BusinessAppPlatform/locations/$Region/templates?api-version=2021-04-01" $BapResource).Json
+        foreach ($tpl in @($groups.sandbox | Where-Object { $_ })) {
+            if ("$($tpl.name)" -notlike 'D365_FinOps_*') { continue }
+            $disabled = [bool]$tpl.properties.isDisabled
+            $why = if ($disabled -and $tpl.properties.disabledReason) { ": $($tpl.properties.disabledReason.code)" } else { '' }
+            $shown = "$($tpl.name)  $($tpl.properties.displayName)" + $(if ($disabled) { " (disabled$why)" } else { '' })
+            $rows += [pscustomobject]@{ Name = "$($tpl.name)"; Disabled = $disabled; Line = $shown }
         }
     } else {
         foreach ($tpl in @(Get-AdminPowerAppCdsDatabaseTemplates -LocationName $Region)) {
@@ -288,8 +394,8 @@ function Get-GitRoot([string]$Path) {
 
 # ---------------------------------------------------------------- checks (no changes)
 
-if ($PSVersionTable.PSEdition -ne 'Desktop') {
-    Fail "run this in Windows PowerShell 5.1 (powershell.exe), not PowerShell $($PSVersionTable.PSVersion). Microsoft's UDE FAQ: provisioning fails under PowerShell 7."
+if ($Tool -eq 'PowerShell' -and $PSVersionTable.PSEdition -ne 'Desktop') {
+    Fail "run -Tool PowerShell in Windows PowerShell 5.1 (powershell.exe), not PowerShell $($PSVersionTable.PSVersion). Microsoft's UDE FAQ: provisioning fails under PowerShell 7. -Tool pac and -Tool Api run in either."
 }
 
 $Lanes = Split-List $Lanes
@@ -310,8 +416,9 @@ if ($Template -and ($KnownTemplates -notcontains $Template)) { Fail "-Template '
 if (-not $Region -and -not $MacroRegion) { Fail 'pass -Region (e.g. canada) or -MacroRegion (e.g. north-america).' }
 $knownMacroRegions = @('asia-pacific', 'emea', 'eu-efta', 'europe-uk', 'north-america', 'the-americas')
 if ($MacroRegion -and ($knownMacroRegions -notcontains $MacroRegion)) { Fail "-MacroRegion '$MacroRegion' isn't one of: $($knownMacroRegions -join ', ')." }
-if ($MacroRegion -and $Tool -ne 'pac') { Fail '-MacroRegion needs -Tool pac (the PowerShell module has no macro region parameter).' }
+if ($MacroRegion -and $Tool -ne 'pac') { Fail '-MacroRegion needs -Tool pac (the PowerShell module has no macro region parameter, and -Tool Api lists templates by region).' }
 if ($TestModules -and $Tool -ne 'pac') { Fail '-TestModules needs -Tool pac.' }
+if ($Tool -eq 'Api' -and -not $Currency) { Fail '-Tool Api needs -Currency (the API requires a currency code), e.g. -Currency USD.' }
 
 # Lanes file: outside any git work tree unless ignored, and readable if it exists.
 if (-not $LanesFile) {
@@ -339,6 +446,25 @@ if ($Tool -eq 'pac') {
     if (-not (Get-Command pac -ErrorAction SilentlyContinue)) {
         Fail 'pac (Power Platform CLI) not found. Install it, sign in with "pac auth create" as a Power Platform administrator, then rerun.'
     }
+} elseif ($Tool -eq 'Api') {
+    if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+        Fail 'az (Azure CLI) not found. -Tool Api uses its sign-in: install it and run "az login" as a Power Platform administrator.'
+    }
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    }
+    try { Get-ApiToken $BapResource | Out-Null; Get-ApiToken $PpApiResource | Out-Null }
+    catch { Fail "$($_.Exception.Message) Sign in with az login as a Power Platform administrator (for another directory: az login --tenant, and pass -TenantId)." }
+    $locations = (Invoke-Api 'GET' "$PpApiBase/environmentmanagement/provisioning/locations?api-version=2024-10-01" $PpApiResource).Json
+    if ("$($locations.locationSelectionMode)" -eq 'MacroRegion') {
+        Fail 'this tenant provisions by macro region (Get Supported Locations): use -Tool pac with -MacroRegion.'
+    }
+    $location = @($locations.collection | Where-Object { $_.name -eq $Region }) | Select-Object -First 1
+    if (-not $location -or $location.isDisabled -or -not $location.canProvisionDatabase) {
+        Fail "-Region '$Region' isn't a location where this tenant can create an environment with a database."
+    }
+    $currencies = (Invoke-Api 'GET' "$BapBase/providers/Microsoft.BusinessAppPlatform/locations/$Region/environmentCurrencies?api-version=2020-08-01" $BapResource).Json
+    if (-not @($currencies.value | Where-Object { $_.name -eq $Currency })) { Fail "-Currency '$Currency' isn't offered in $Region." }
 } else {
     if (-not (Get-Module -ListAvailable -Name Microsoft.PowerApps.Administration.PowerShell)) {
         Fail 'Microsoft.PowerApps.Administration.PowerShell is not installed: Install-Module -Name Microsoft.PowerApps.Administration.PowerShell'
@@ -401,15 +527,49 @@ foreach ($lane in $Lanes) {
     }
 }
 
-# Capacity check
+# Capacity check. -Tool Api reads the tenant's capacity: available = entitled - rated use (the
+# admin center's billing figure; a sandbox is rated at 1 GB of Dataverse database at least).
+if ($Tool -eq 'Api') {
+    $capacity = (Invoke-Api 'GET' "$PpApiBase/licensing/tenantCapacity?api-version=2024-10-01" $PpApiResource).Json
+    Write-Host ""
+    Write-Host 'Tenant capacity (Power Platform API, MB):'
+    $availableGB = @{}
+    foreach ($type in @('Database', 'File', 'FinOpsDatabase', 'FinOpsFile')) {
+        $c = @($capacity.tenantCapacities | Where-Object { $_.capacityType -eq $type }) | Select-Object -First 1
+        if (-not $c) { Write-Host "  $type : not reported"; continue }
+        $total = [double]$c.totalCapacity; $used = [double]$c.consumption.rated
+        $availableGB[$type] = [math]::Round(($total - $used) / 1024, 2)
+        Write-Host ("  {0,-15} entitled {1,12:N0}  used {2,12:N0}  available {3,12:N0}  ({4})" -f $type, $total, $used, ($total - $used), $c.status)
+    }
+    # The service's own note, e.g. that the finance and operations figures are a preview.
+    if ($capacity.capacitySummary.finOpsStatusMessage) { Write-Host "  Finance and operations: $($capacity.capacitySummary.finOpsStatusMessage)" }
+    $unreported = @()
+    foreach ($pair in @(@('AvailableDataverseDbGB', 'Database'), @('AvailableOperationsDbGB', 'FinOpsDatabase'))) {
+        $param, $type = $pair
+        $read = if ($availableGB.ContainsKey($type)) { "$($availableGB[$type]) GB" } else { 'nothing' }
+        if ($PSBoundParameters.ContainsKey($param)) {
+            Write-Host "  -$param $((Get-Variable $param).Value) given: it replaces what the API reports ($read)." -ForegroundColor Yellow
+        } elseif ($availableGB.ContainsKey($type)) {
+            Set-Variable -Name $param -Value $availableGB[$type]
+        } else {
+            $unreported += "-$param"
+        }
+    }
+}
 $need = $toCreate.Count * $PerEnvironmentGB
 Write-Host ""
 Write-Host "Capacity check: $($toCreate.Count) new environment(s) x $PerEnvironmentGB GB = $need GB of each database."
 if ($toCreate.Count -gt 0) {
-    if ($AvailableOperationsDbGB -lt 0 -or $AvailableDataverseDbGB -lt 0) {
-        Fail 'pass -AvailableOperationsDbGB and -AvailableDataverseDbGB from the Power Platform admin center (Licensing > Capacity add-ons). Learn documents no API that returns them.'
+    if ($Tool -eq 'Api' -and $unreported.Count -gt 0) {
+        Fail "the Power Platform API reports no figure for $($unreported -join ' or '); pass it from the admin center."
     }
-    if ($AvailableOperationsDbGB -lt $need) { Fail "Operations database capacity: $AvailableOperationsDbGB GB available, $need GB needed." }
+    if ($Tool -ne 'Api' -and ($AvailableOperationsDbGB -lt 0 -or $AvailableDataverseDbGB -lt 0)) {
+        Fail 'pass -AvailableOperationsDbGB and -AvailableDataverseDbGB from the Power Platform admin center (Licensing > Capacity add-ons), or use -Tool Api, which reads them.'
+    }
+    if ($AvailableOperationsDbGB -lt $need) {
+        $hint = if ($Tool -eq 'Api' -and -not $PSBoundParameters.ContainsKey('AvailableOperationsDbGB')) { ' If the tenant owns finance and operations capacity this report leaves out (Learn names Dynamics AX (Online) and some sandbox add-ons), pass -AvailableOperationsDbGB from your licence.' } else { '' }
+        Fail "Operations database capacity: $AvailableOperationsDbGB GB available, $need GB needed.$hint"
+    }
     if ($AvailableDataverseDbGB -lt $need) { Fail "Dataverse database capacity: $AvailableDataverseDbGB GB available, $need GB needed." }
     Write-Host "  OK: Operations $AvailableOperationsDbGB GB, Dataverse $AvailableDataverseDbGB GB available."
 }
@@ -439,6 +599,15 @@ foreach ($lane in $toCreate) {
     $name = $names[$lane]
     Write-Host ""
     Write-Host "Creating $name (this can take an hour or more; waiting up to $WaitMinutes minutes)..."
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    # Template parameters for -Tool PowerShell and -Tool Api (Learn's ERP-template tutorial).
+    $parameters = 'DevToolsEnabled=true|DemoDataEnabled=' + $(if ($DemoData) { 'true' } else { 'false' })
+    $metadata = [pscustomobject]@{
+        PostProvisioningPackages = @([pscustomobject]@{
+                applicationUniqueName = $FnoAnchor
+                parameters            = $parameters
+            })
+    }
     try {
         if ($Tool -eq 'pac') {
             $pacArgs = @('admin', 'create', '--name', $name, '--type', 'Sandbox', '--domain', $name,
@@ -449,18 +618,44 @@ foreach ($lane in $toCreate) {
             if ($DemoData) { $pacArgs += '--enable-demo-data' }
             if ($TestModules) { $pacArgs += '--enable-test-modules' }
             Invoke-Pac $pacArgs | Out-Null
-        } else {
-            $parameters = 'DevToolsEnabled=true'
-            if ($DemoData) { $parameters += '|DemoDataEnabled=true' }
-            $metadata = [pscustomobject]@{
-                PostProvisioningPackages = @([pscustomobject]@{
-                        applicationUniqueName = $FnoAnchor
-                        parameters            = $parameters
-                    })
+        } elseif ($Tool -eq 'Api') {
+            # Learn: Provision New Environment (Power Platform API). CommonDataService needs a
+            # location, linkedEnvironmentMetadata.baseLanguageCode and currency.code.
+            $body = [ordered]@{
+                displayName               = $name
+                environmentSku            = 'Sandbox'
+                databaseType              = 'CommonDataService'
+                location                  = $Region
+                linkedEnvironmentMetadata = [ordered]@{
+                    baseLanguageCode = 1033
+                    currency         = @{ code = $Currency }
+                    domainName       = $name
+                    templates        = @($Template)
+                    templateMetadata = $metadata
+                }
             }
-            $created = @(New-AdminPowerAppEnvironment -DisplayName $name -EnvironmentSku Sandbox -Templates $Template `
-                    -TemplateMetadata $metadata -LocationName $Region -DomainName $name -TimeoutInMinutes $WaitMinutes `
-                    -ProvisionDatabase)
+            $created = Invoke-Api 'POST' "$PpApiBase/environmentmanagement/provisioning/environments?api-version=2024-10-01" $PpApiResource $body
+            $opStatus = "$($created.Json.status)"
+            if ($opStatus -in @('Failed', 'ValidationFailed')) {
+                throw "the create answered $opStatus $($created.Json.errorDetail | ConvertTo-Json -Depth 6 -Compress)"
+            }
+            Write-Host "  accepted (HTTP $($created.Status)$(if ($opStatus) { ", $opStatus" })); polling the environment list every $PollSeconds s..."
+            $state = 'not listed yet'
+            while ($true) {
+                $seen = @(Get-AllEnvironments | Where-Object { Test-HasName $_ $name }) | Select-Object -First 1
+                if ($seen) {
+                    $state = "$($seen.ProvisioningState)$(if (-not $seen.HasFno) { ', finance and operations apps not there yet' })"
+                    if ($seen.ProvisioningState -eq 'Succeeded' -and $seen.HasFno) { break }
+                    if ($seen.ProvisioningState -eq 'Failed') { throw "the environment's provisioning state is Failed." }
+                }
+                if ($clock.Elapsed.TotalMinutes -ge $WaitMinutes) { throw "not ready after $WaitMinutes minutes ($state)." }
+                Start-Sleep -Seconds $PollSeconds
+            }
+        } else {
+            $newArgs = @{ DisplayName = $name; EnvironmentSku = 'Sandbox'; Templates = @($Template); TemplateMetadata = $metadata
+                LocationName = $Region; DomainName = $name; TimeoutInMinutes = $WaitMinutes; ProvisionDatabase = $true }
+            if ($Currency) { $newArgs.CurrencyName = $Currency }
+            $created = @(New-AdminPowerAppEnvironment @newArgs)
             # The module doesn't throw on an HTTP error or a timeout: it returns an object with a
             # Code (408 when it stops waiting).
             foreach ($r in $created) {
@@ -472,9 +667,9 @@ foreach ($lane in $toCreate) {
                 }
             }
         }
-        Write-Host "  create returned."
+        Write-Host ("  create returned after {0:N0} minutes." -f $clock.Elapsed.TotalMinutes)
     } catch {
-        Write-Host "  FAILED or timed out: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host ("  FAILED or timed out after {0:N0} minutes: {1}" -f $clock.Elapsed.TotalMinutes, $_.Exception.Message) -ForegroundColor Red
         Write-Host "  Don't rerun until the admin center shows what happened to $name; a rerun stops on a half-made environment." -ForegroundColor Red
         $failed = $true
     }

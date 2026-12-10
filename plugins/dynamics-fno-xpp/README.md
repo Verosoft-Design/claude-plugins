@@ -71,7 +71,7 @@ Process discipline (brainstorming, plans, TDD, debugging, verification) comes fr
 
 **Scripts:**
 - `xpp-bp-check.ps1` runs Microsoft's xppbp directly, read-only. Use it instead of the MCP's `run_bp_check` when the model's name differs from its module.
-- `ude-provision.ps1`, for a Power Platform admin, once: lists the templates the tenant offers, checks capacity and every existing environment by name and domain, creates one UDE per lane (`pac admin create … --enable-dev-tools`, or the PowerShell admin module), assigns each lane's developer, and records the lanes in a file outside the repository. Dry run by default; `-Apply` changes the tenant; a rerun never creates a second environment for a lane. Windows PowerShell 5.1.
+- `ude-provision.ps1`, for a Power Platform admin, once: lists the templates the tenant offers, checks capacity and every existing environment by name and domain, creates one UDE per lane (`pac admin create … --enable-dev-tools`, the PowerShell admin module, or `-Tool Api`: the REST APIs with the Azure CLI's sign-in, which also reads the tenant's capacity), assigns each lane's developer, and records the lanes in a file outside the repository. Dry run by default; `-Apply` changes the tenant; a rerun never creates a second environment for a lane. Windows PowerShell 5.1 for the admin module; pac and `-Tool Api` run in PowerShell 7 too.
 
 **Review content:** `content/xppquality/` holds 38 BCQuality-format articles in 8 domains: 30 adapted from Microsoft (every `BPCheck*` rule of the Customization Analysis Report and all 21 AppChecker rules, each citing its source), 6 platform facts and 2 TAG rules. `xpp-review` reads them and reports in BCQuality's findings schema, copied to `content/xppquality/schemas/`.
 
@@ -107,6 +107,6 @@ Process discipline (brainstorming, plans, TDD, debugging, verification) comes fr
 
 ## Maintaining
 
-Run the tests: `python3 -m unittest discover -s plugins/dynamics-fno-xpp/tests` (132 tests, standard library only; 0.1.0's ran on Linux and on Windows with Python 3.13). The 9 tests of `ude-provision.ps1` need PowerShell (`pwsh` or `powershell` on PATH, or its path in `FNO_PWSH`) and are skipped without it; they run the script against a stand-in pac and a stand-in admin module, never a tenant. Validate with `claude plugin validate plugins/dynamics-fno-xpp --strict` and `claude plugin validate .` from the repo root. `scripts/xpp_xml_facts.json` is data from a 10.0.46 survey; refresh it when the platform moves.
+Run the tests: `python3 -m unittest discover -s plugins/dynamics-fno-xpp/tests` (138 tests, standard library only; 0.1.0's ran on Linux and on Windows with Python 3.13). The 15 tests of `ude-provision.ps1` need PowerShell (`pwsh` or `powershell` on PATH, or its path in `FNO_PWSH`) and are skipped without it; they run the script against a stand-in pac, a stand-in admin module, and a fake az with a local HTTP server, never a tenant. Validate with `claude plugin validate plugins/dynamics-fno-xpp --strict` and `claude plugin validate .` from the repo root. `scripts/xpp_xml_facts.json` is data from a 10.0.46 survey; refresh it when the platform moves.
 
 MIT. See `LICENSE`.
