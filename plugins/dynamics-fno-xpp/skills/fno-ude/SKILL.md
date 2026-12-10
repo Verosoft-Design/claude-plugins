@@ -1,13 +1,13 @@
 ---
 name: fno-ude
-description: Develop Dynamics 365 F&O X++ on unified developer environments (UDE) in Power Platform, one environment per agent lane, with a Windows build VM - a capacity check and a one-time provisioning script for a Power Platform admin (pac CLI or PowerShell), per-lane accounts, pac auth profiles and Visual Studio metadata configurations, deploying and syncing to the lane's own environment. Use when setting up agent lanes for F&O, provisioning or targeting a UDE, or replacing LCS cloud-hosted dev VMs.
+description: Develop Dynamics 365 F&O X++ on unified developer environments (UDE) in Power Platform, one environment per agent lane, with a Windows build VM - a capacity check and a one-time provisioning script for a Power Platform admin (pac CLI or PowerShell), per-lane accounts, pac auth profiles and Visual Studio metadata configurations, deploying and syncing to the lane's own environment. Use when setting up agent lanes for F&O, provisioning or targeting a UDE, or moving development off LCS cloud-hosted dev VMs.
 argument-hint: "[capacity|provision|lane-setup|deploy]"
 disable-model-invocation: true
 ---
 
 # Unified developer environments, one per agent lane
 
-LCS cloud-hosted dev VMs are gone (Lifecycle Services closed in November 2026). Development now targets a **UDE**: a Power Platform *Sandbox* environment created from a `D365_FinOps_*` template with developer tools enabled. A UDE runs one AOS with no scaling and is **meant for a single developer**; a Sandbox created without dev tools can't be turned into one later, and the reverse. [Types] [FAQ]
+**Our decision (2026-12-10): we develop on UDE, not on LCS cloud-hosted VMs.** Microsoft hasn't shut LCS down: new LCS projects have been frozen since 2026-02-16 for new customers, existing projects keep working, and a self-service move from LCS to the Power Platform admin center is in public preview, with no shutdown date announced. [LCS freeze] Development targets a **UDE**: a Power Platform *Sandbox* environment created from a `D365_FinOps_*` template with developer tools enabled. A UDE runs one AOS with no scaling and is **meant for a single developer**; a Sandbox created without dev tools can't be turned into one later, and the reverse. [Types] [FAQ]
 
 The layout this skill sets up:
 
@@ -20,35 +20,47 @@ The layout this skill sets up:
 Each new environment needs at least **1 GB of available Operations database capacity and 1 GB of Dataverse database capacity**; that is Microsoft's minimum, and a working UDE grows past it. Read the available numbers in the Power Platform admin center: *Licensing > Capacity add-ons > Summary*, and the *Finance and Operations* page for the operations database. [Create env] [F&O capacity]
 
 - Learn documents **no API or cmdlet that returns tenant capacity**, so `scripts/ude-provision.ps1` takes the available numbers as parameters (`-AvailableOperationsDbGB`, `-AvailableDataverseDbGB`) and multiplies the lane count by `-PerEnvironmentGB` (default 1; set it to what an existing UDE actually uses).
-- It also lists the environments that already have finance and operations apps (`pac admin list --application msdyn_FinanceAndOperationsProvisioningAppAnchor`), and reuses any whose name matches a lane.
+- It reads **every** environment in the tenant (`pac admin list --json`) and those with finance and operations apps (`--application msdyn_FinanceAndOperationsProvisioningAppAnchor`), and matches each lane by display name and by domain. It reuses a lane's environment only if it is a Sandbox with the expected domain and finance and operations apps. A same-named environment without them (a create still running, or one that failed) stops the run, so a rerun never creates a second environment. A domain already used by another environment stops it too, because pac would append a number to the domain. [pac admin]
+- Anything else that matches stops the run unless the lane is named in `-ReuseExisting`, which then makes the lane's developer System Administrator there: check that environment in the admin center first.
 - Going over capacity triggers Microsoft's overage stages (restrictions, then blocked sign-in to sandboxes). Don't provision into a tenant that's already over. [Capacity]
 
 ## 2. Provision (admin, once)
 
-Prerequisites: a licence that allows the template (Dynamics 365 Finance, Supply Chain Management, Project Operations, or *Dynamics 365 Operations Application Partner Sandbox* for partners); the admin holds Power Platform Administrator or Dynamics 365 Administrator; **Windows PowerShell 5.1**, not PowerShell 7. [Tutorial] [FAQ]
+Prerequisites: the admin holds Power Platform Administrator or Dynamics 365 Administrator; **Windows PowerShell 5.1**, not PowerShell 7; and the tenant owns the licence behind the template. The licence decides the template, so there is no default: [Tutorial] [FAQ]
+
+| Licence | Template |
+| --- | --- |
+| Dynamics 365 Finance | `D365_FinOps_Finance` |
+| Dynamics 365 Supply Chain Management | `D365_FinOps_SCM` |
+| Dynamics 365 Project Operations | `D365_FinOps_ProjOps` |
+| Dynamics 365 Operations Application Partner Sandbox (partners) | `D365_FinOps_ProjOps` |
+| Dynamics 365 Commerce | `D365_FinOps_Commerce` (trials only) |
+
+The dry run lists the `D365_FinOps_*` templates the tenant is offered (`pac admin list-app-templates --region <region>`, or `Get-AdminPowerAppCdsDatabaseTemplates -LocationName <region>`) and stops if `-Template` is missing, not listed, or listed as disabled. Run it once without `-Template` to see the list. [pac admin] [PS templates]
 
 ```powershell
-# dry run: checks capacity, names and existing environments, changes nothing
+# dry run: lists templates, checks names, existing environments, capacity and the lanes file; changes nothing
 powershell -NoProfile -File scripts\ude-provision.ps1 -Lanes lane1,lane2,lane3 -NamePrefix <prefix> `
-  -Region <region> -AvailableOperationsDbGB <n> -AvailableDataverseDbGB <n> -PerEnvironmentGB <n>
+  -Region <region> -Template <D365_FinOps_* for your licence> `
+  -AvailableOperationsDbGB <n> -AvailableDataverseDbGB <n> -PerEnvironmentGB <n>
 
 # provision (inside a Windows PowerShell session, so -Developers can be a hashtable)
 .\scripts\ude-provision.ps1 -Lanes lane1,lane2,lane3 -NamePrefix <prefix> -Region <region> `
-  -AvailableOperationsDbGB <n> -AvailableDataverseDbGB <n> -PerEnvironmentGB <n> `
+  -Template <D365_FinOps_* for your licence> -AvailableOperationsDbGB <n> -AvailableDataverseDbGB <n> -PerEnvironmentGB <n> `
   -Developers @{ lane1 = '<upn>'; lane2 = '<upn>'; lane3 = '<upn>' } -TestModules -Apply
 ```
 
 What it runs, per lane, with the Power Platform CLI (default):
 
-- `pac admin create --name <prefix>-<lane> --type Sandbox --domain <prefix>-<lane> --templates D365_FinOps_Finance --enable-dev-tools [--enable-test-modules] [--enable-demo-data] --region <region> | --macro-region <id> --json`. `--enable-dev-tools`, `--enable-test-modules` and `--enable-demo-data` are **preview** flags. `--macro-region` (asia-pacific, emea, eu-efta, europe-uk, north-america, the-americas) is for tenants that answer `MacroRegionRequired`. [pac admin]
+- `pac admin create --name <prefix>-<lane> --type Sandbox --domain <prefix>-<lane> --templates <template> --enable-dev-tools --max-async-wait-time <minutes> [--enable-test-modules] [--enable-demo-data] --region <region> | --macro-region <id> --json`. pac waits 60 minutes by default and provisioning can take longer, so the script waits `-WaitMinutes` (default 180). If a create still times out, check the admin center before rerunning: the rerun stops on the half-made environment rather than creating another. `--enable-dev-tools`, `--enable-test-modules` and `--enable-demo-data` are **preview** flags. `--macro-region` (asia-pacific, emea, eu-efta, europe-uk, north-america, the-americas) is for tenants that answer `MacroRegionRequired`. [pac admin]
 - `pac admin assign-user --environment <id> --user <upn> --role "System Administrator"` for the lane's account (the Visual Studio tools need System Administrator in the environment). [pac admin] [Install tools]
-- `-Tool PowerShell` uses Learn's tutorial instead: `Install-Module Microsoft.PowerApps.Administration.PowerShell`, `Add-PowerAppsAccount -Endpoint prod`, `New-AdminPowerAppEnvironment -DisplayName <name> -EnvironmentSku Sandbox -Templates D365_FinOps_Finance -TemplateMetadata <PostProvisioningPackages: msdyn_FinanceAndOperationsProvisioningAppAnchor, "DevToolsEnabled=true">` `-LocationName <region> -ProvisionDatabase`. No macro region there. [Tutorial]
+- `-Tool PowerShell` uses Learn's tutorial instead: `Install-Module Microsoft.PowerApps.Administration.PowerShell`, `Add-PowerAppsAccount -Endpoint prod`, `New-AdminPowerAppEnvironment -DisplayName <name> -EnvironmentSku Sandbox -Templates <template> -TemplateMetadata <PostProvisioningPackages: msdyn_FinanceAndOperationsProvisioningAppAnchor, "DevToolsEnabled=true">` `-LocationName <region> -ProvisionDatabase`. No macro region there, and the module can't tell which environments have finance and operations apps, so it reuses an existing environment only for lanes named in `-ReuseExisting`. [Tutorial]
 
-Names must be **globally unique and under 20 characters**; the script checks length and characters. It writes `ude-lanes.json` (lane → environment name, ID, URL, developer, status). That file has tenant-specific URLs: keep it **out of public repositories** and give each lane only its own entry. Provisioning takes a while; `EnvironmentNotInReadyState` on a later operation means wait and retry. [FAQ]
+Names must be **globally unique and under 20 characters**; the script checks length and characters. After a create it checks that the environment got the domain it asked for. It records lane → environment name, ID, URL, developer and status in `%LOCALAPPDATA%\fno-ude\ude-lanes.json` (or `-LanesFile`), keeping the entries of lanes not in the run. That file has tenant-specific URLs: the script refuses a path inside a git work tree unless git ignores it. Give each lane only its own entry. Provisioning takes a while; `EnvironmentNotInReadyState` on a later operation means wait and retry. [FAQ]
 
 Remove a lane's environment when the lane ends: `pac admin delete --environment <id>` or `Remove-AdminPowerAppEnvironment -EnvironmentName <guid>`. [pac admin] [Tutorial]
 
-Status: the script is written from Learn and **verified: pending** (not yet run against a tenant). pac's JSON output isn't documented field by field, so it matches environments by display name.
+Status: the script is written from Learn and **verified: pending**. It was run against a stand-in `pac`, not a tenant, and under PowerShell 7 with the edition check off, so its handling of pac's stderr under Windows PowerShell 5.1 is untested. pac's JSON output isn't documented field by field, so it matches environments by display name and reads type and URL from the usual field names.
 
 ## 3. Set up a lane on the build VM
 
@@ -66,8 +78,9 @@ Per lane, as that lane's own Windows account (Visual Studio keeps one active met
 | Step | How | Verified |
 | --- | --- | --- |
 | Build | Visual Studio *Dynamics 365 > Build models*, or `pac package compile --package-type erp --model <Model>` (preview; compiles, builds labels, runs BP unless `--skip-bp`) | pending |
-| Deploy | Visual Studio *Deploy models* (optionally with sync), *Build models* with "Deploy to connected online environment", or `pac package deploy --package-type erp --environment <id or URL> --package <zip> --db-sync Incremental` (needs the .NET Framework build of pac) | pending |
+| Deploy | Visual Studio *Deploy models* (optionally with sync), *Build models* with "Deploy to connected online environment", or `pac package deploy --package-type erp --environment <id or URL> --package <zip> --db-sync Module --modules <Module>` (needs the .NET Framework build of pac). `--db-sync Incremental` also needs `--argument-file <IncrementalSyncParameters JSON>` | pending |
 | DB sync only | Visual Studio *Synchronize database* (long), or `pac package db-sync --db-sync Module --modules <Module> --environment <id or URL>` (preview) | pending |
+| Project file | `pac package compile` without `--model`, and solution-mode deploy without `--package`, read the models from the solution's `.erp/xpp.json`; `pac package init --package-type erp --model <Model>` scaffolds an X++ package project (preview; the reference page doesn't list the files it writes) | pending |
 | SysTest | deploy the test model; needs Application Foundation and Test Essentials (`--enable-test-modules` at provisioning) | pending |
 | Logs | *Finance and Operations Package Manager* app > *Operation History* in the environment; `Microsoft.PowerPlatformVSExtension*.log` on the VM | pending |
 
@@ -94,4 +107,6 @@ The commands above are written from Learn and the CLI reference. **Build, sync, 
 - [Create env] Create and manage environments (capacity prerequisites): https://learn.microsoft.com/power-platform/admin/create-environment
 - [F&O capacity] Finance and operations storage capacity: https://learn.microsoft.com/power-platform/admin/finance-operations-storage-capacity
 - [Capacity] Dataverse capacity-based storage details (overage stages): https://learn.microsoft.com/power-platform/admin/capacity-storage
-- Not on Learn as of 2026-12-10: an API or cmdlet for tenant capacity; how many UDEs one licence allows beyond the capacity rule.
+- [PS templates] `Get-AdminPowerAppCdsDatabaseTemplates`: https://learn.microsoft.com/powershell/module/microsoft.powerapps.administration.powershell/get-adminpowerappcdsdatabasetemplates
+- [LCS freeze] Lifecycle Services project creation freeze (updated 2026-12-04): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/lifecycle-services/lcs-project-creation-freeze
+- Not on Learn as of 2026-12-10: an API or cmdlet for tenant capacity; how many UDEs one licence allows beyond the capacity rule; what *Is Disabled* in `list-app-templates` means exactly (the script treats it as "not available"); the JSON fields `pac admin list --json` returns.
