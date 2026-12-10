@@ -247,6 +247,8 @@ For every TAG table that will be referenced by other tables, create a matching R
 ```
 
 ### Standard Asset Management RecId EDTs
+> Legacy. TAG doesn't use Asset Management (decision of 2026-12-10): lint XPP019 rejects `EntAsset*` by default. Kept for reading the earlier model only.
+
 Use these existing EDTs when referencing standard tables:
 | EDT Name | Target Table | Use For |
 |----------|--------------|---------|

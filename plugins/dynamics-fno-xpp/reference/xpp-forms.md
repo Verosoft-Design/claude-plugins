@@ -209,6 +209,8 @@ Use `ReferenceGroupControl` instead of `Int64Control` when:
 ```
 
 ### Standard RecId EDTs Available in Asset Management
+> Legacy. TAG doesn't use Asset Management (decision of 2026-12-10): lint XPP019 rejects `EntAsset*` by default. Kept for reading the earlier model only.
+
 Use these existing EDTs when referencing standard tables:
 - `EntAssetWorkerRecId` → EntAssetWorker table
 - `EntAssetObjectRecID` → EntAssetObjectTable (assets)

@@ -1,12 +1,16 @@
-# Sources to vendor for the X++ review content
+# Sources for the X++ review content
 
-Nothing below is vendored yet. This is the list Phase 3 of the plan (`docs/superpowers/plans/2026-10-29-fno-xpp-plugin.md`) asked for: exact files, pinned commits and licences. The plan is to vendor them the way `business-central-al` vendors BCQuality (`content/PINNED.json`, a `scripts/vendor-*.sh`, then hand-written knowledge articles that cite them).
+## What 0.2.0 used (2026-12-10)
 
-Listed on 2026-10-29 from blobless clones (file names only, no content downloaded).
+- **Microsoft Learn pages, read live.** The documentation repository below returned 404 on 2026-12-10, so nothing could be vendored from it. The `microsoft/` articles paraphrase the Learn pages instead, mainly the *Customization Analysis Report (CAR)* (page dated 2026-02-26), and each article's `## Source` names the page, its date and "CC BY 4.0" (<https://creativecommons.org/licenses/by/4.0/>). No Learn text is copied verbatim.
+- **microsoft/Dynamics365FO-AppChecker** at the commit pinned in section 2: all 21 `rules/X++/*.xq` rules are described (not copied) in the articles that cite them. MIT.
+- **BCQuality's findings-report schema**, copied unchanged into `schemas/` with its MIT licence (`schemas/LICENSE-BCQuality`).
+
+There is no `PINNED.json` or vendor script: the articles are hand-written from the sources and cite them. The lists below are the 2026-10-29 plan and stay as the reading list for more articles.
 
 ## 1. MicrosoftDocs/dynamics-365-unified-operations-public
 
-- **Pinned commit:** `c4cce79a3ded830fff97c00e088ef98a15115e0e` (2026-10-29), branch `main`.
+- **Pinned commit:** `c4cce79a3ded830fff97c00e088ef98a15115e0e` (2026-10-29), branch `main`. **Not reachable on 2026-12-10** (404); the same pages are on Learn under `https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/<path without .md>`.
 - **Licence:** the documentation text is **CC BY 4.0** (`LICENSE`: "Attribution 4.0 International"); the code samples are **MIT** (`LICENSE-CODE`, Copyright (c) Microsoft Corporation).
 - **What CC BY 4.0 requires:** credit Microsoft, link the licence, say what was changed, and add no restriction on top. Each vendored or derived article keeps a source line: the file path, the commit and "CC BY 4.0, adapted".
 - **Root:** `articles/fin-ops-core/dev-itpro/`.

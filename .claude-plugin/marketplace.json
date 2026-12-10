@@ -16,7 +16,7 @@
     {
       "name": "dynamics-fno-xpp",
       "source": "./plugins/dynamics-fno-xpp",
-      "description": "Dynamics 365 Finance and Operations X++ development: the d365fo MCP (symbols, where-used, labels, BP check, build, sync, SysTest), X++ metadata conventions with a post-edit XML lint, feedback loops, SysTest test writing and Playwright UI checks on a dev VM.",
+      "description": "Dynamics 365 Finance and Operations X++ development: the d365fo MCP (symbols, where-used, labels, BP check, build, sync, SysTest), X++ metadata conventions with a post-edit XML lint (deny-list, API contract), framework skills grounded in Microsoft Learn, AL-to-X++ porting, review, API contract tests and UDE provisioning per agent lane.",
       "category": "development"
     },
     {

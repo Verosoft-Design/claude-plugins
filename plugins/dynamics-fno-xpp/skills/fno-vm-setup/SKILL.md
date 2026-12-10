@@ -7,6 +7,8 @@ argument-hint: "[check|install|record]"
 
 # Set up an F&O dev VM for agents
 
+> LCS was removed in November 2026, so LCS cloud-hosted VMs are no longer the dev box. For new work, provision one UDE environment per agent lane with `fno-ude`, and use this skill for the tools on the Windows build VM (Node, Python, d365fo.tools, the MCP, SSH).
+
 X++ only compiles on a machine with PackagesLocalDirectory (PLD): there is no Linux compiler and no language server. Agents build, sync, test and drive the UI on the dev VM, and read and edit from anywhere.
 
 **Every install, service or config change on the VM needs the owner's explicit yes, step by step.** Never restart the AOS, IIS, SQL or the VM, and never change Windows settings, without being asked. Record only **names** of secrets, never values.

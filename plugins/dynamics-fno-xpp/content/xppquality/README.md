@@ -1,14 +1,15 @@
-# X++ review content (draft)
+# X++ review content
 
-The F&O counterpart of the BCQuality content in `business-central-al`: knowledge articles grouped by review domain, which a future `xpp-review` super-skill and its domain leaves will read. **Status: draft structure and 8 seed articles. No review skill yet, nothing vendored from Microsoft yet.**
+The F&O counterpart of the BCQuality content in `business-central-al`: knowledge articles grouped by review domain, which the `xpp-review` skill reads. **Status (0.2.0): 38 articles in 8 domains: 30 in `microsoft/` (every `BPCheck*` rule of the Customization Analysis Report and all 21 AppChecker rules, paraphrased with a `## Source` section), 6 in `community/` and 2 in `custom/`.**
 
 ## Layout (BCQuality's, unchanged)
 
 ```text
 content/xppquality/
-  microsoft/knowledge/<domain>/   vendored or adapted from Microsoft sources (empty; see SOURCES.md)
+  microsoft/knowledge/<domain>/   adapted from Microsoft sources, each citing them (see SOURCES.md)
   community/knowledge/<domain>/   platform facts verified on a real F&O, not specific to one model
   custom/knowledge/<domain>/      house rules of one product (the tag-* articles are TAG's)
+  schemas/                        BCQuality's findings-report schema (MIT), which xpp-review reports against
   SOURCES.md                      exact upstream files, pinned commits, licences
 ```
 
@@ -27,25 +28,27 @@ application-area: [all]
 ---
 ```
 
-The body is a `# Title`, then `## Description`, `## Best Practice` and `## Anti Pattern`. It has no fenced code and stays under 100 lines.
+The body is a `# Title`, then `## Description`, `## Best Practice` and `## Anti Pattern`, and in `microsoft/` a `## Source` section with the page or file, its date or commit and its licence. It has no fenced code and stays under 100 lines.
 
-To check an article, copy the tree and rename `fno-version` to `bc-version`, then run `business-central-al`'s `scripts/validate-bcquality-frontmatter.py --root <copy>` (rules R01–R29). The 8 seed articles pass with 0 errors and 0 warnings.
+To check an article, copy the tree and rename `fno-version` to `bc-version`, then run `business-central-al`'s `scripts/validate-bcquality-frontmatter.py --root <copy>` (rules R01–R29). All 38 articles pass with 0 errors and 0 warnings (2026-12-10).
 
-## Domains (first five)
+## Domains
 
-| Domain | Covers | Seed articles |
+| Domain | Covers | Articles |
 | --- | --- | --- |
-| extensibility | CoC, event handlers, delegates, extensions instead of overlayering, extension naming | `xpp-coc-wrapper-shape`, `xpp-extension-target-kind` |
-| performance | select shape, set-based operations, caching, firstOnly, joins | `xpp-select-shape` |
-| security | privileges, duties and roles for new menu items and entities; role and duty extensions | `xpp-menu-items-need-privileges` |
-| data-modeling | tables, EDTs, relations, delete actions, indexes, replacement keys | `xpp-table-bp-basics`, `tag-recid-edt-for-foreign-keys` |
-| ui | form patterns, control types, lookups, labels | `xpp-form-patterns-that-exist`, `tag-no-raw-recids-on-forms` |
+| performance | select shape, set-based operations, caching, firstOnly, joins, forUpdate | 8 |
+| ui | form patterns, control types, form init, code ranges, raw RecIds | 4 |
+| error-handling | balanced `ttsbegin`/`ttscommit`, catch blocks inside transactions | 2 |
+| data-modeling | tables, EDTs, relations, delete actions, indexes, alternate keys | 7 |
+| extensibility | CoC, event handlers, extensions instead of overlayering, extension naming | 5 |
+| batch | classes that can go to batch | 1 |
+| security | privileges for new menu items and entities, direct SQL, table-per-hierarchy TPF | 3 |
+| code-quality | breakpoints, constant logic, complexity, documentation, string lengths, parameters, reflection | 8 |
 
-Every seed article states a fact checked on F&O 10.0.46 on 2026-10-29 (xppbp output, a survey of standard XML, or the MCP's catalogue), or a TAG rule from its Cursor rules.
+The `community/` and `custom/` articles state a fact checked on F&O 10.0.46 on 2026-10-29 (xppbp output, a survey of standard XML, or the MCP's catalogue), or a TAG rule from its Cursor rules.
 
 ## Next steps
 
-1. **Vendor the sources in `SOURCES.md`:** pin them in a `PINNED.json` and add a vendor script.
-2. **Write articles from them:** about 5–10 per domain to start. Take AppChecker's 21 rules and the Customization Analysis Report's `BPCheck*` rules first.
-3. **Add the `xpp-review` super-skill and five `xpp-review-<domain>` leaves.** Reuse BCQuality's contracts and findings JSON schema (`business-central-al/content/bcquality/schemas/`, `reference/bcquality-*-contract.md`) so reviews keep the same shape. Fold in xppbp output (`scripts/xpp-bp-check.ps1`) and the MCP's `get_knowledge` rulebook as evidence sources.
-4. **An eval suite** on the model of `vsd-feature-lifecycle/evals`.
+1. **More articles per domain** from the Learn pages in `SOURCES.md` (extensibility, select statements, SysTest), and `community/` articles from what the agent lanes find on real environments.
+2. **Split `xpp-review` into domain leaves** if one pass gets too long for a model to keep in view.
+3. **An eval suite** on the model of `vsd-feature-lifecycle/evals`.

@@ -22,5 +22,5 @@ Forms are the most fragile objects to hand-write. Prefer `generate_object` (mode
 - **Master-detail:** the child data source uses `<JoinSource>` with the parent; a lines action pane sets `<DataSource>` to the child.
 - **Card forms opened from a list:** `InsertIfEmpty` `No`, and filter in the data source's `init()`, not the form's.
 - **Form extensions:** take the exact `<Parent>` control name from `get_object_info` on the base form (`options.searchControl`); place controls with `ElementPosition`. A wrong parent fails the build ("Parent 'X' not found").
-- **Event handlers and CoC for forms** live in separate classes (`xpp-conventions-classes`). `EntAssetObjectTable` is both a form and a table, so name the kind (`formStr` vs `tableStr`).
+- **Event handlers and CoC for forms** live in separate classes (`xpp-conventions-classes`). `CustTable` is both a form and a table, so name the kind (`formStr` vs `tableStr`).
 - **Check it in the browser** after the build (`xpp-ui-test`): a form that compiles can still render blank.

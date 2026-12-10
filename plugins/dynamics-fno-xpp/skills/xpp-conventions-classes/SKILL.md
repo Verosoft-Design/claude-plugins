@@ -17,9 +17,9 @@ Full rules and examples: `${CLAUDE_PLUGIN_ROOT}/reference/xpp-classes.md`. Core 
   - `[ExtensionOf(tableStr|formStr|classStr|formDataSourceStr|formControlStr(...))]`, a `final` class named `…_Extension` (lint XPP014);
   - repeat the parameters **without default values** (XPP016);
   - call `next` once, unconditionally, at the top level.
-- **Name the target kind:** `EntAssetObjectTable` is a table and a form. `this` is the buffer in a `tableStr` extension and the FormRun in a `formStr` one.
+- **Name the target kind:** `CustTable` is a table and a form. `this` is the buffer in a `tableStr` extension and the FormRun in a `formStr` one.
 - **Event handlers** go in their own static class (`[FormDataSourceEventHandler(...)]`, `[FormControlEventHandler(...)]`, `[DataEventHandler(...)]`), never on form methods. A FormRun can't be cast to the form's class; call its methods on the FormRun.
-- **Defaulting fields on create dialogs:** extend the table method the form's data source `initValue()` calls (e.g. `EntAssetWorkOrderTable.initFromServiceLevel`), not the form event. Read that `initValue()` with `get_object_info … include: "source"`.
+- **Defaulting fields on create dialogs:** extend the table method the form's data source `initValue()` calls, not the form event. Read that `initValue()` with `get_object_info … include: "source"`.
 - **Selects:** `order by`/`group by` before `where`, per join segment (lint XPP018). Flat `exists join` chains, not nested joins. `firstOnly`, `firstOnly10`, `firstOnly100`, `firstOnly1000`, but no arbitrary TOP N (use a Query). Compare RecId with RecId, and string ID with string ID: join through the master table when needed. No function calls in `where`; assign them to a variable first.
 - **Reserved words** can't be names: `count`, `index`, `select`, `next`, `order`, `group`, `sum`, `str`, `date`… (XPP017); `field`, `table`, `insert`, `update` and `delete` are fine.
 - **Verify every field and method name** before writing code: `get_object_info`, or the `fno-explorer` agent. Wrong field names (`ObjectGroup` instead of `ObjectType` on `EntAssetObjectTable`) were the most common TAG build error.

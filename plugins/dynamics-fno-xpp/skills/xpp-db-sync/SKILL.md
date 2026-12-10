@@ -31,7 +31,7 @@ build_d365fo_project { "modelName": "<Module>", "dbSync": ["TAGNewTable", "TAGCh
 
 ```powershell
 # exactly these tables (and table extensions), e.g. after adding fields
-Invoke-D365DbSyncPartial -SyncList TAGNewTable,TAGChangedTable -SyncExtensionsList EntAssetObjectTable.TheAssetGuardian
+Invoke-D365DbSyncPartial -SyncList TAGNewTable,TAGChangedTable -SyncExtensionsList CustTable.<Model>
 # every table and table extension of one module
 Invoke-D365DbSyncModule -Module <Module>
 # underlying: <PLD>\bin\SyncEngine.exe -syncmode=partiallist -synclist=<tables> -tableextensionlist=<extensions> -metadatabinaries=<PLD> -connect=<from the VM config>

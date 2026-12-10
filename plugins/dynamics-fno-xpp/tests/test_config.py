@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 from fixtures import TempTest, load, write
@@ -77,6 +78,11 @@ class ContractTests(TempTest):
 
     def test_edmx_contract(self):
         c = config.load_contract(write(self.root / 'metadata.xml', EDMX))
+        self.assertEqual((c.entity_types, c.entity_sets, c.actions), ({'widget'}, {'widgets'}, {'release'}))
+
+    def test_documented_example_contract_parses(self):
+        example = Path(__file__).resolve().parents[1] / 'reference' / 'api-contract.example.json'
+        c = config.load_contract(example)
         self.assertEqual((c.entity_types, c.entity_sets, c.actions), ({'widget'}, {'widgets'}, {'release'}))
 
     def test_missing_and_broken_contracts(self):

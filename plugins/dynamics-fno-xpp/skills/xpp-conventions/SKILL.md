@@ -29,7 +29,7 @@ Folder-specific rules load on their own: `xpp-conventions-tables` (AxTable, AxTa
 
 ## Stop and ask
 
-- You can't confirm a base object's exact name or kind (`EntAssetObjectTable` is both a table and a form).
+- You can't confirm a base object's exact name or kind (`CustTable` is both a table and a form).
 - The target is in another model, or a Microsoft package.
 - A build or sync would compile someone else's uncommitted changes (the session context says when the checkout is the live model in PackagesLocalDirectory).
 - A schema change would drop, rename or retype a field that holds data.
@@ -38,6 +38,8 @@ Folder-specific rules load on their own: `xpp-conventions-tables` (AxTable, AxTa
 ## Lint codes (xpp-xml-lint hook)
 
 Runs after every Edit/Write on AOT XML, a Descriptor or a `.rnrproj`. CLI: `python scripts/xpp-xml-lint.py <files>`. `FNO_XPP_LINT=0` disables it; `FNO_XPP_PREFIX` sets the prefix.
+
+Repository settings live in `.fno-xpp.json` (the nearest one walking up from the edited file, stopping at the repository root): `denyPrefixes` (default `["EntAsset"]`, `[]` turns XPP019 off) and `contract` (a JSON contract like `${CLAUDE_PLUGIN_ROOT}/reference/api-contract.example.json`, or a saved OData `$metadata`; XPP020 and XPP021 run only when it is set). `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file.
 
 | Code | Severity | Means |
 | --- | --- | --- |
@@ -59,6 +61,9 @@ Runs after every Edit/Write on AOT XML, a Descriptor or a `.rnrproj`. CLI: `pyth
 | XPP016 | warning | CoC wrapper with a default parameter value |
 | XPP017 | error | reserved word as a variable or parameter name |
 | XPP018 | warning | `order by` after `where` in a select |
+| XPP019 | error | name starts with a denied prefix (default `EntAsset`, Microsoft's Asset Management) |
+| XPP020 | error/warning | public data entity name or collection name not in the API contract; warning when the contract can't be read |
+| XPP021 | warning | OData action (`SysODataActionAttribute`) not in the API contract |
 
 Its data (`scripts/xpp_xml_facts.json`) comes from 143,603 standard XML files on 10.0.46 and the compiler's reserved-word list. On 5,564 standard objects it reports nothing but XPP015.
 
@@ -73,5 +78,5 @@ Its data (`scripts/xpp_xml_facts.json`) comes from 143,603 standard XML files on
 | X++ patterns: event handlers, CoC, prepopulation, selects, form control access | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-classes.md` |
 | XML templates | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-templates.md` |
 | Build errors and fixes | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-errors.md` |
-| Asset Management tables and joins | `${CLAUDE_PLUGIN_ROOT}/reference/asset-management.md` |
+| Asset Management tables and joins (legacy: TAG doesn't use them, XPP019) | `${CLAUDE_PLUGIN_ROOT}/reference/asset-management.md` |
 | The d365fo MCP: tools, quirks, d365fo.tools equivalents | `${CLAUDE_PLUGIN_ROOT}/reference/d365fo-mcp.md` |

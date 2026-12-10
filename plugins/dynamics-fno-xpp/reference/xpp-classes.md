@@ -322,6 +322,8 @@ public static TransDate getLastWorkOrderDate(RefRecId _assetId)
 
 ## Asset Management Module Reference
 
+> Legacy. TAG doesn't use Asset Management (decision of 2026-12-10): lint XPP019 rejects `EntAsset*` by default. Kept for reading the earlier model only.
+
 ### EntAssetObjectTable (Asset Master)
 Key fields to know:
 - `ObjectType` - RecId reference to `EntAssetObjectType` (asset type/group)

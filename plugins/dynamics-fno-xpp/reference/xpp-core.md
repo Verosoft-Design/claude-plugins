@@ -34,7 +34,7 @@ Ported from TAG's Cursor rule `fno-core.mdc` (January 2026, written while buildi
 
 - Prefix everything with the model prefix (TAG: `TAG`). The session-start hook prints the prefix it detected; `FNO_XPP_PREFIX` overrides it.
 - **Extensions:**
-  - table extension: `BaseTable.<Model or suffix>`, e.g. `EntAssetWorkOrderTable.TheAssetGuardian`;
+  - table extension: `BaseTable.<Model or suffix>`, e.g. `CustTable.<Model>`;
   - form extension: `BaseForm.<Model or suffix>`;
   - **extension classes must end in `_Extension`**, e.g. `TAGWorkOrderFormHandler_Extension`. The compiler refuses anything else: "Invalid extension class name" (XPP014).
 - **Naming patterns:**
@@ -147,5 +147,5 @@ Stop and ask if:
 - `xpp-tables.md`: table relations, delete actions, RecId EDTs
 - `xpp-templates.md`: XML templates (EDT, table, class, enum, form)
 - `xpp-errors.md`: build errors and their fixes
-- `asset-management.md`: Asset Management tables and joins
+- `asset-management.md`: Asset Management tables and joins (legacy: TAG doesn't use them; XPP019)
 - `d365fo-mcp.md`: the MCP tools, and what was found when testing them on 10.0.46

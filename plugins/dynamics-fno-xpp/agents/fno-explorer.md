@@ -20,7 +20,7 @@ Sources, in order of authority:
 
 Know the gaps:
 - Kernel classes (`Query`, `DictTable`, `FormRun`, `Common`/xRecord members) have no AOT XML and aren't in the MCP index. Say so, and cite `get_knowledge` or mark the answer unverified.
-- Some names are both a table and a form (`EntAssetObjectTable`). Say which one each fact belongs to; the MCP's `coc` mode mixes them.
+- Some names are both a table and a form (`CustTable`). Say which one each fact belongs to; the MCP's `coc` mode mixes them.
 - The cross-reference database is only as fresh as the last build.
 - Labels: grep `AxLabelFile/LabelResources/<lang>/<File>.<lang>.label.txt` for the text, and cite the label ID `@File:Id`.
 

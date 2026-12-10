@@ -1,5 +1,7 @@
 # F&O Asset Management Module Reference
 
+> **Legacy.** TAG doesn't use Asset Management (decision of 2026-12-10): lint XPP019 rejects `EntAsset*` by default. Kept for reading the earlier model only. New work builds its own `TAG*` tables; see `xpp-data-entities` and `al-to-xpp-porting`.
+
 Ported from TAG's Cursor rule `fno-asset-management.mdc` (January 2026).
 
 Field lists here are from January 2026. Before using a field, confirm it with `get_object_info` (or `extension_info` mode `table-merge`, which also shows fields other models add, e.g. TAG's six on `EntAssetObjectTable`).

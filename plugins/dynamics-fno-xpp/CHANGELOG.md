@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.2.0 — 2026-12-10
+
+Phase 0 of building a product as its own F&O model, with the same API its Business Central app exposes.
+
+### Decisions (2026-12-10)
+
+- **Own objects only.** TAG builds its own tables and never uses Microsoft's Asset Management (`EntAsset*`). The lint enforces it (XPP019), and `reference/asset-management.md` is kept as legacy.
+- **Same API contract as Business Central.** F&O exposes the entity sets, field names and action names Mobi already calls in BC; BC's SOAP operations become F&O custom services with the same JSON. One contract test suite runs against BC, then F&O.
+- **UDE, one environment per agent lane.** LCS was removed in November 2026. Each lane gets its own unified developer environment in Power Platform; a Windows VM stays the build box.
+- **Module name = model name** for new models.
+
+### Added
+
+- **Skills, each with a references section of Microsoft Learn pages:**
+  - `xpp-data-entities`: entity properties, keys, company scope, computed vs virtual fields, OData actions (`SysODataActionAttribute`), query options and throttling, change tracking, data events, entity privileges;
+  - `xpp-custom-services`: data contracts with wire names, service classes and groups, JSON and SOAP endpoints, Microsoft Entra authentication, porting BC SOAP operations;
+  - `xpp-security`: privileges, duties and roles from menu items, entities and service operations, licensing, table permission framework, BC permission sets;
+  - `xpp-number-sequences`: data types, module classes, scopes, form handler, continuous vs noncontinuous, BC No. Series;
+  - `xpp-batch-jobs`: SysOperation controller/service/contract, retries (`BatchRetryable`), idempotency, contract versioning, parallel patterns, BC job queue;
+  - `xpp-business-events`: event and contract classes, send-on-commit, catalog and endpoints, data events, replacing BC webhooks;
+  - `xpp-workflow`: category, query, document class, type, approval, submit, work items from outside the client, BC approvals;
+  - `xpp-labels`: label IDs, label files, languages, the metadata labels endpoint, BC captions;
+  - `al-to-xpp-porting`: a BC-to-F&O map object by object, contract first;
+  - `xpp-review`: a review over 8 domains with lint and xppbp output as evidence, findings in BCQuality's report schema;
+  - `fno-contract-tests`: a generic API contract suite, one adapter per target (BC, F&O);
+  - `fno-ude` (`/fno-ude`): layout, capacity check, one-time provisioning, per-lane accounts, `pac auth` profiles and Visual Studio metadata configurations.
+- **`scripts/ude-provision.ps1`:** for a Power Platform admin, once. Windows PowerShell 5.1; pac CLI or the PowerShell admin module; dry run by default, `-Apply` to create. Checks capacity (1 GB operations and 1 GB Dataverse database per environment, from numbers the admin reads in the admin center), reuses environments that exist, assigns each lane's developer, writes a private lanes file. Tested against a stand-in `pac`, not against a tenant.
+- **Lint XPP019–XPP021** with repository settings in `.fno-xpp.json` (`scripts/fno_config.py`):
+  - XPP019 (error): a name starting with a denied prefix (default `EntAsset`); files in Microsoft packages aren't flagged;
+  - XPP020 (error): a public data entity whose `PublicEntityName` or `PublicCollectionName` isn't in the contract; a warning when the contract can't be read;
+  - XPP021 (warning): an OData action not in the contract;
+  - the contract is JSON (`reference/api-contract.example.json`) or a saved OData `$metadata`; `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file.
+- **Review content:** 30 `microsoft/` articles in `content/xppquality/` covering all 27 `BPCheck*` rules of the Customization Analysis Report and all 21 AppChecker rules, paraphrased with sources; 3 new domains (error-handling, batch, code-quality); BCQuality's findings-report schema (MIT) in `content/xppquality/schemas/`. All 38 articles pass BCQuality's frontmatter validator.
+
+### Changed
+
+- Examples in the conventions skills and `reference/xpp-core.md` use `CustTable` instead of Asset Management objects. The Asset Management sections of `reference/` are marked legacy.
+- `xpp-feedback-loops` and `fno-vm-setup` point to `fno-ude` for environments.
+- Tests: 109 (from 85).
+
+### Still "verified: pending"
+
+Build, deploy, database sync, SysTest and the UI loop, on UDE as on the VM. Another lane is running them; their exact commands go into the skills once proven.
+
+### Not on Microsoft Learn (said so in the skills)
+
+- An API to read tenant capacity: the admin reads it in the Power Platform admin center and passes it to the script.
+- The SysOperation class and method names (`SysOperationServiceController`, `SysOperationServiceBase`, execution modes): only the archived AX 2012 pages describe them. Confirm them with the MCP before writing code.
+- Registering a `NumberSeqApplicationModule` subclass so its references appear without a job; form workflow properties and the submit button's enabling method.
+- The label file format and the label editor, and the replacement for the LCS translation service.
+- The JSON body and error shape of a custom service call, and authentication for a business event's HTTPS endpoint.
+- Learn contradicts itself on whether OData reads default to the user's company or all companies; the skills say to pass the company explicitly.
+- The `MicrosoftDocs/dynamics-365-unified-operations-public` repository returned 404 on 2026-12-10, so pages were read live on Learn and paraphrased, not vendored.
+
 ## 0.1.0 — 2026-10-29
 
 First release: the `business-central-al` setup mapped to Dynamics 365 Finance and Operations (X++). Plan: `docs/superpowers/plans/2026-10-29-fno-xpp-plugin.md`.

@@ -9,6 +9,8 @@ Process skills (superpowers, mattpocock-skills) say *when* to build, write a fai
 
 **Status (2026-10-29, F&O 10.0.46, d365fo-mcp-server 1.21.0):** the read-only loops were run on a real cloud-hosted dev VM. **Build, sync, SysTest and the UI loop are "verified: pending"**: they were not run, because the model had someone's uncommitted work in it. The commands come from the tools' own sources and `-OutputCommandOnly`. Treat the first real run of each as a check of this skill, and report any difference.
 
+**Unified developer experience (UDE), 0.2.0:** LCS cloud-hosted VMs are gone (November 2026). Each agent lane gets its own UDE environment in Power Platform, and a Windows Azure VM stays the build box: see `fno-ude` for provisioning and for pointing each lane at its own environment. The build, deploy, sync, SysTest and UI loops on UDE are also **verified: pending** until a lane runs them; the commands above are from the cloud-hosted VM.
+
 ## The loops, fastest first
 
 | Loop | Command | Proves | Needs | Verified |

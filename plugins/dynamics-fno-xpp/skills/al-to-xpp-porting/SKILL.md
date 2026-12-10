@@ -1,0 +1,76 @@
+---
+name: al-to-xpp-porting
+description: Map a Business Central AL app to Dynamics 365 F&O X++ object by object - tables and FlowFields, codeunits, events, API pages and bound actions, SOAP and unbound codeunit calls, webhooks, permission sets, number series, job queue, enums with their wire values, reports, install/upgrade code, translations - while keeping the API contract clients already call. Use when porting an AL extension or one of its features to F&O, or when deciding which F&O object replaces an AL one.
+argument-hint: "[AL object, feature or folder to port]"
+---
+
+# Porting AL to X++
+
+**The contract doesn't move.** Clients (Mobi) keep calling the same entity sets, field names, keys and action names, with the same JSON. Everything else (tables, code, UI) is rebuilt the F&O way. Write the contract first (`.fno-xpp.json` → `contract`, lint XPP020/XPP021), and prove it with `fno-contract-tests` against BC, then F&O.
+
+**Build your own objects.** Port onto your own tables and classes; don't map BC concepts onto standard F&O modules the decision log rules out (the deny-list, lint XPP019, defaults to `EntAsset`).
+
+## The map
+
+| Business Central (AL) | Dynamics 365 F&O (X++) | Skill | Watch |
+| --- | --- | --- | --- |
+| Table | table (`AxTable`) with prefix, EDTs per field, `SaveDataPerCompany` for company data | `xpp-conventions-tables` | BC's `DataPerCompany` becomes F&O's `SaveDataPerCompany` (`DataAreaId` on each row) |
+| Table triggers `OnInsert`/`OnModify`/`OnDelete`/`OnRename` | table methods `insert`, `update`, `delete` (call `super()`), `initValue`, `validateWrite`, `validateDelete` | `xpp-conventions-tables` | OData and data management run them too, in Learn's documented order |
+| Field `OnValidate` | `validateField` (accept or reject) and `modifiedField` (react) on the table | | forms call them; OData calls `validateField` too |
+| FlowField `Sum`/`Count`/`Average`/`Min`/`Max` | **computed column** on the data entity (SQL); **display method** on table/form for UI | `xpp-data-entities` | cache display methods (`SysClientCacheDataMethodAttribute`, CAR `BPCheckDisplayMethodCached`); no `CalcFields`: compute in a `select sum(...)` |
+| FlowField `Exist` / `Lookup` | computed column, or a join in the entity's data sources; display method in forms | `xpp-data-entities` | |
+| FlowFilter | parameters of a display/query method, or a filter the client sends | | |
+| Codeunit | class: `final`, small public methods, static where there's no state | `xpp-conventions-classes` | |
+| `Codeunit.Run` + `OnRun` | `main(Args)` on a class behind an action menu item, or a service method | | |
+| Event subscriber to a **base app** event | Chain of Command (`[ExtensionOf]`, call `next`), pre/post handlers, `[SubscribesTo]` on an existing delegate, table data event handlers | `xpp-conventions-classes` | don't subscribe to objects on the deny-list |
+| Your own `IntegrationEvent` / `BusinessEvent` publisher | **small, well-named methods others can wrap with CoC**; Microsoft says don't create new delegates | | add `[Hookable]`/`[Wrappable]` only to restrict |
+| `ExternalBusinessEvent` | business event (`BusinessEventsBase` + contract) | `xpp-business-events` | |
+| API page (`PageType = API`, `EntityName`, `EntitySetName`) | public data entity: `PublicEntityName` = `EntityName`, `PublicCollectionName` = `EntitySetName` | `xpp-data-entities` | camelCase names stay camelCase; namespace `Microsoft.NAV` → `Microsoft.Dynamics.DataEntities` |
+| `id` = `SystemId`, `ODataKeyFields = SystemId` | GUID field with a unique index, entity key | `xpp-data-entities` | company entities also key on `dataAreaId`: check `$metadata` |
+| `companies({id})/…` addressing | `?cross-company=true&$filter=dataAreaId eq '<company>'` | `fno-contract-tests` | the adapter maps company GUID ↔ company ID |
+| API query (`QueryType = API`) | read-only data entity | `xpp-data-entities` | view-based entities emit no data events |
+| Bound action (`[ServiceEnabled]` + `WebServiceActionContext`) `…/workOrders({id})/Microsoft.NAV.release` | `[SysODataActionAttribute('release', true)]` on the entity: `…/WorkOrders(...)/Microsoft.Dynamics.DataEntities.release` | `xpp-data-entities` | not in extensions of standard entities |
+| Codeunit published as web service: SOAP, or OData V4 unbound action | custom service (service class, service group); JSON endpoint `/api/services/<group>/<service>/<operation>` | `xpp-custom-services` | BC SOAP is deprecated; keep the JSON shape, not the SOAP envelope |
+| Webhook subscription (`/api/v2.0/subscriptions`) | business event or data event to an endpoint you own | `xpp-business-events` | no handshake, no 3-day expiry, different payload |
+| Permission set / permission set extension | privileges per entry point → duties → roles; duty and role extensions | `xpp-security` | entities have two entry points (OData, data management) |
+| Entitlement | licence mapping of roles (security governance) | `xpp-security` | |
+| No. Series + setup field | number sequence reference on your parameters table | `xpp-number-sequences` | |
+| Job queue entry | SysOperation controller + batch job recurrence | `xpp-batch-jobs` | mark retryable only if safe to rerun |
+| Enum / Option | base enum (`AxEnum`), extensible only if others must add values | `xpp-conventions-enums` | **wire values**: OData sends the member *name*; F&O sends the enum element *name*. Name F&O elements exactly like BC's `$metadata` members. If a BC name holds characters an X++ name can't, expose a string field computed from the enum instead |
+| Enum `Caption` | enum value label | `xpp-labels` | |
+| Page / page extension | form with a pattern / form extension | `xpp-conventions-forms` | |
+| Report | Mobi (the client renders it from the API) or an F&O SSRS report | | SSRS development isn't on current Learn: use the d365fo MCP (`object_patterns`, `get_knowledge`) and a standard report as the model |
+| Install / upgrade codeunit | class implementing `SysSetup` (runs during database sync; `SysSetupConfigAttribute(continueOnError, timeout)`) | | must be idempotent: it runs on every sync |
+| Captions, `Label` variables, XLIFF | labels, one file per language | `xpp-labels` | |
+| `Error`/`Message`/`Confirm` | `throw error("@…")`, `info`/`warning`; ask questions only in interactive code, never in services or batch | | |
+| `Commit` inside a process | `ttsbegin`/`ttscommit` around the unit of work; no commits inside loops | | business events send on commit |
+
+## Order of work
+
+1. **Contract** from the BC app: entity sets, fields, keys, actions, the custom-service JSON, events. Save it where `.fno-xpp.json` points.
+2. **Data**: enums, EDTs, tables, relations, indexes (a unique index on the GUID).
+3. **API**: data entities with public names from the contract; OData actions; custom services.
+4. **Logic**: classes; table methods for trigger logic; number sequences; batch jobs; business events.
+5. **Security** for every menu item, entity and service operation; **labels** for every string.
+6. **UI**: forms only where users work in F&O itself.
+7. **Prove it**: contract tests against BC, then F&O; SysTests for the logic. Build, sync, SysTest and UI loops are **verified: pending**.
+
+Port feature by feature, not object type by object type, so each step can be tested end to end.
+
+## References (Microsoft Learn, read 2026-12-10)
+
+- BC: API page type: https://learn.microsoft.com/dynamics365/business-central/dev-itpro/developer/devenv-api-pagetype
+- BC: Develop a custom API (enums in `$metadata`): https://learn.microsoft.com/dynamics365/business-central/dev-itpro/developer/devenv-develop-custom-api
+- BC: OData V4 bound actions: https://learn.microsoft.com/dynamics365/business-central/dev-itpro/developer/devenv-creating-and-interacting-with-odatav4-bound-action
+- BC: FlowFields: https://learn.microsoft.com/dynamics365/business-central/dev-itpro/developer/devenv-flowfields
+- BC: Events in AL (business, integration, trigger, external business events): https://learn.microsoft.com/dynamics365/business-central/dev-itpro/developer/devenv-events-in-al
+- BC: SOAP web services (deprecated): https://learn.microsoft.com/dynamics365/business-central/dev-itpro/webservices/soap-web-services
+- BC: OData web services (unbound actions for codeunits): https://learn.microsoft.com/dynamics365/business-central/dev-itpro/webservices/odata-web-services
+- BC: Webhooks: https://learn.microsoft.com/dynamics365/business-central/dev-itpro/api-reference/v2.0/dynamics-subscriptions
+- BC: Entitlements and permission sets: https://learn.microsoft.com/dynamics365/business-central/dev-itpro/developer/devenv-entitlements-and-permissionsets-overview
+- F&O: Events and delegates (pre/post handlers, SubscribesTo): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-events
+- F&O: Delegates (don't create new ones; prefer CoC): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/extensibility/extensible-code-delegates
+- F&O: Class extension (Chain of Command): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/extensibility/method-wrapping-coc
+- F&O: SysSetupConfigAttribute: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-tools/syssetupconfigattribute
+- F&O: Customization analysis report (BPCheckDisplayMethodCached): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-tools/customization-analysis-report
+- F&O: OData, data entities, custom services, business events, security, number sequences, batch: see the skills named in the map.
