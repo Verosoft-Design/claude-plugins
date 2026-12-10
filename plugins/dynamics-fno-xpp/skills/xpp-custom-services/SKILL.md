@@ -56,7 +56,6 @@ public final class TAGWorkOrderStatusRequest
 ```xpp
 public final class TAGWorkOrderService
 {
-    [SysEntryPointAttribute(true)]
     public TAGWorkOrderStatusResponse setStatus(TAGWorkOrderStatusRequest request)
     {
         TAGWorkOrderStatusResponse response = new TAGWorkOrderStatusResponse();
@@ -66,14 +65,16 @@ public final class TAGWorkOrderService
 }
 ```
 
-- Every operation carries `SysEntryPointAttribute`; it defines authorization for the operation. [AX 2012 services] [Attributes]
+- **No `SysEntryPointAttribute`.** AX 2012 used it to authorize operations, and Learn's attribute page still uses it as its example [AX 2012 services] [Attributes], but `xppc` on 10.0.46 reports it obsolete ("deprecated in AX7"). What authorizes the call is a privilege with an Invoke grant on the operation (section 4; measured as a non-admin user).
 - Don't name operations `create`, `find`, `update` or `delete`: AX 2012 reserved them for document services, and document services no longer exist in F&O. Pick verbs from the contract. [AX 2012 services] [Endpoints]
 - Errors: Learn doesn't document the status code or body a JSON caller gets back. Measured on 10.0.46: errors raised before the operation runs (a missing parameter, a bad token) come back as HTTP 400/401 with `{"Message", "ExceptionType", "ActivityId"}`. When the client expects errors inside a 200 reply (a ported BC SOAP operation returns its error text in `return_value`), catch inside the operation and answer 200 with the message, as the BC codeunit did. Otherwise throw with a label (`throw error("@TAGLabels:...")`), and let the contract tests record what the client sees.
-- **Company:** the operation runs in the **caller's default company**, and the URL can't change it: `?cmp=` and `?company=` are ignored (measured on 10.0.46). If the operation is company-specific, take the company as a parameter (a `dataAreaId`, case-insensitive) and run the work inside `changecompany(company) { … }`. Answer an unknown company like the reference API does (for example "Company zz9 doesn't exist." in the error field).
+- **Company:** the operation runs in the **caller's default company**, and the URL can't change it: `?cmp=` and `?company=` are ignored (measured on 10.0.46). If the operation is company-specific, take the company as a parameter (a `dataAreaId`, case-insensitive) and run the work inside `changecompany(company) { … }`. Answer an unknown company like the reference API does (for example "Company zz9 doesn't exist." in the error field). Before switching, check that the caller holds a role in that company, so a caller can't pick a company its roles don't cover; the measured service answers "You have no role in company usrt." the same way.
 
 ## 4. Security
 
 Service operations are **entry points**, like menu items. Put the operations in a privilege, the privilege in a duty, the duty in a role (`xpp-security`). The caller's user (or the service account mapped to its Microsoft Entra app) needs that role. [Role-based security] [Security architecture]
+
+**Measured on 10.0.46** (2026-12-10): a privilege with a `ServiceOperation` entry point and an Invoke grant, in a duty of the caller's only role, is the whole authorization. A non-admin user (an Entra app with client credentials, mapped to a user holding only that role) called the operation, and the operation read standard tables (`InventDimCombination` and the product tables) with no table grants.
 
 ## 5. Endpoints
 

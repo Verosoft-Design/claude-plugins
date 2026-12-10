@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.1 — 2026-12-10
+
+Corrections from a second measurement on the same 10.0.46 dev VM (paging over a standard entity, `/$count`, and a non-admin integration user: an Entra app mapped to a user holding only an integration role). Each is marked as measured on 10.0.46.
+
+### Fixed
+
+- **`nextLink` is safe, with a condition** (`fno-contract-tests`, `xpp-data-entities`). 0.2.0 said following `@odata.nextLink` lost a row. That happens only when `Prefer: odata.maxpagesize` isn't sent again on each page. Server-driven paging with no `Prefer` returned every row (44,147 rows in pages of 10,000, `nextLink` with `$skip`/`$top`), and so did `Prefer` on every page. Explicit `$orderby` + `$top` + `$skip` stays as the conservative option.
+- **`/$count` works** (`fno-contract-tests`, `xpp-data-entities`): 200 with a bare number (after a UTF-8 byte-order mark), also with a wildcard filter. The 400 in 0.2.0 came from a `startswith` in the filter.
+- **`SysEntryPointAttribute` removed** (`xpp-custom-services`, `xpp-security`): `xppc` on 10.0.46 reports it obsolete. The privilege's Invoke grant on the service operation authorizes the call, measured as a non-admin user, with no table grants. `xpp-custom-services` also says to check the caller's role in a company before `changecompany`.
+- **RecId foreign-key examples** in the data-modeling house rule and `xpp-conventions-tables` name `DirPartyRecId` and `HcmWorkerRecId` instead of Asset Management EDTs.
+
+### Added
+
+- **A role scoped to some legal entities empties cross-company reads** (`xpp-security`, `xpp-data-entities`, `fno-contract-tests`): every `cross-company=true` collection read returned no rows, even for a company in scope; GET by key, bound actions and reads without `cross-company` still worked. An integration's role must cover every company it serves. A scope also applies only after a batch job runs, and removing it queues nothing.
+- `xpp-security` section 6: what ran as a non-admin integration user (OData, a bound action, a custom service; a standard entity outside the role is 403).
+
 ## 0.2.0 — 2026-12-10
 
 Phase 0 of building a product as its own F&O model, with the same API its Business Central app exposes.

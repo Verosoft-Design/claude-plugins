@@ -14,7 +14,7 @@ The model is a hierarchy: **permissions** (access to securable objects) are grou
 
 - A privilege names the entry point and a level of access (Read, Delete and so on). At run time that level applies to the securable objects the entry point leads to, so the privilege covers the tables, fields and methods the form or service touches. [Architecture] [Role-based]
 - A form that edits data usually gets a view privilege (Read) and a maintain privilege (Delete, the highest level). Match the names standard privileges use for similar objects: ask the d365fo MCP (`security_info` on a standard menu item, `search` type privilege).
-- Service operations from `xpp-custom-services` go into a privilege the same way, as service operation entry points.
+- Service operations from `xpp-custom-services` go into a privilege the same way, as service operation entry points. **The privilege's Invoke grant is what authorizes the call** (measured on 10.0.46, 2026-12-10): a non-admin user whose only role reached the privilege through a duty called the operation, and the operation read standard tables with no table grants. Don't add `SysEntryPointAttribute`: `xppc` on 10.0.46 reports it obsolete ("deprecated in AX7").
 
 ## 2. Data entities
 
@@ -34,7 +34,9 @@ In Application Explorer: new privilege > *Data Entity Permissions* > the entity,
 
 - Your own duties and roles use your prefix. Extend standard ones with **duty and role extensions** (`AxSecurityDutyExtension`, `AxSecurityRoleExtension`), never by editing them (lint XPP015).
 - A role per persona the app has (for a maintenance app: technician, planner, manager, integration). Roles can have child roles; a parent inherits their duties. [Role-based]
-- An **integration role** for the service account: only the integration duties its API needs, nothing from the UI. That user is the *User ID* on the Microsoft Entra application record (`xpp-custom-services`). [Endpoints]
+- An **integration role** for the service account: only the integration duties its API needs, nothing from the UI. That user is the *User ID* on the Microsoft Entra application record (`xpp-custom-services`). [Endpoints] F&O gives a new user the *System user* role; remove it from the service account.
+- **Give the integration role for every company the integration serves** (measured on 10.0.46, 2026-12-10). With the role assigned to one legal entity only (*Assign organizations*, or the `SecurityUserRoleOrganizations` entity), every OData `cross-company=true` collection read returned no rows, even for that company; a GET by key, a bound action and reads without `cross-company` still worked there. Integrations send `cross-company=true` on every call (`xpp-data-entities` section 3), so a scoped role breaks their reads. Outside the scope, a POST was 403 "User is not authorized to create record on view …", PATCH and DELETE were 400. Keep per-user company isolation in the client, and make custom services check the caller's companies themselves (`xpp-custom-services`).
+- **A scope applies late.** Assigning organizations writes `OMUserRoleOrganization` and queues a batch job (`SysSecurityDynamicRoleAssignment`); until it runs (a few minutes on the dev VM), the role covers every company. Removing the scope queues nothing: the old conditions stay until the role is removed and assigned again.
 - Licensing follows access: Read on an entry point needs no more than a Team Members license, and granting write access where Read is enough can raise the required license to a full user. Check a role in *System administration > Security > Security governance*, Security object licenses view (preview). [Licenses]
 
 ## 4. Sensitive data
@@ -49,7 +51,7 @@ A BC permission set (an AL `PermissionSet`, extended with `PermissionSetExtensio
 
 - BP check (`xpp-build`): no `BPErrorMenuItemNotCoveredByPrivilege` / `BPErrorPrivilegeNotCoveredByDuty`.
 - `security_info` (d365fo MCP) on each new entry point shows its privilege, duty and role.
-- Test as a non-admin user with only the new role (`xpp-ui-test`), and call the API with the integration service account (`fno-contract-tests`). The UI and OData loops are verified on a 10.0.46 dev VM as a system administrator, signed in with a bearer token (`xpp-feedback-loops`); running them as a user with only the new role needs that user's token, and hasn't been done.
+- Test as a non-admin user with only the new role (`xpp-ui-test`), and call the API with the integration service account (`fno-contract-tests`). The UI and OData loops are verified on a 10.0.46 dev VM as a system administrator, signed in with a bearer token (`xpp-feedback-loops`). As a non-admin user (an Entra app with client credentials, mapped to a user holding only an integration role), OData reads and writes on the role's entity, a bound action and a custom service worked, and a standard entity outside the role was 403 "User is not authorized to read view …" (measured on 10.0.46). The UI as such a user hasn't been run.
 
 ## References (Microsoft Learn, read 2026-12-10)
 
