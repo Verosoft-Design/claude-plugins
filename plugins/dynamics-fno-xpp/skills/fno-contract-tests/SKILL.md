@@ -42,7 +42,7 @@ F&O cells marked **(m)** were measured on 2026-12-10 on a 10.0.46 dev VM (platfo
 | Count | `/$count`, `$count=true` | (m) `/$count` is 400; `?$count=true&$top=0`, read `@odata.count` |
 | `$apply` | aggregation (`groupby`) | (m) **ignored: 200 with the plain rows.** The adapter answers "not supported" without calling |
 | `$expand` | per BC's OData rules | first level only; (m) nested options (`$expand=X($select=…)`) are 400: apply them client-side |
-| Paging | server `$skiptoken`; a client-built `$skiptoken` as a cursor | (m) `@odata.nextLink` with `$skip`/`$top`. A client `$skiptoken` is **ignored: page 1 again**, and `id gt <guid>` is 400. Follow `nextLink` or page with `$skip` |
+| Paging | server `$skiptoken`; a client-built `$skiptoken` as a cursor | (m) **Following `@odata.nextLink` lost a row:** with `Prefer: odata.maxpagesize=2` over 5 rows, F&O wrote `$skip=2&$top=2` into the link, the second page came back without a link, and row 5 never came. Treat `nextLink` as unsafe on F&O until it's re-measured. A client `$skiptoken` is **ignored: page 1 again**, and `id gt <guid>` is 400. Page with a stable `$orderby` (a natural key) plus `$top` and `$skip`, until a page comes back short |
 | Batch | JSON `$batch` with `dependsOn`; requests before a failure stay committed | (m) `multipart/mixed` only (JSON is 400). A changeset is **all or nothing**. Writes **outside a changeset answer 204 and write nothing**. Content-ID references are 400. Put every write in a changeset, or send requests one by one for BC's semantics |
 | Update | `PUT` with `If-Match: *` | (m) PUT is 403 on any entity with a read-only field; PATCH works but answers **204 with no body**, also with `Prefer: return=representation`: re-read when the client needs the row. A stale ETag is 412 |
 | String too long | error | (m) **cut silently** (201): the adapter checks lengths from the contract before writing |
@@ -50,7 +50,7 @@ F&O cells marked **(m)** were measured on 2026-12-10 on a 10.0.46 dev VM (platfo
 | Delta (`systemModifiedAt`) | millisecond precision | (m) second precision: `ge` and de-duplicate |
 | Media | streams through `@odata.mediaEditLink` | (m) none: no `HasStream`, no `Edm.Stream`. A custom service carries the bytes |
 | Errors | `{"error": {"code", "message"}}` | (m) `{"error": {"code": "", "message": "An error has occurred.", "innererror": {"message": "Write failed for table row of type '<Entity>'. Infolog: …"}}}`; a routing 404 is `{"Message": …}`, an unknown key a 404 with an empty body. The adapter normalises to the client's shape |
-| Events | webhook subscription with handshake | business event or data event to an endpoint the test owns; (m) no OData webhooks |
+| Events | webhook subscription with handshake | business event or data event to an endpoint the test owns; no OData webhooks |
 
 Each difference in this table lives in **one adapter** per target. Test cases never contain URLs, namespaces or company syntax. [BC endpoints] [BC S2S] [BC custom API] [BC bound actions] [F&O OData] [F&O custom services] [F&O endpoints]
 
@@ -59,7 +59,7 @@ Each difference in this table lives in **one adapter** per target. Test cases ne
 For every entity in the contract:
 
 1. **Metadata:** entity type and set exist with the contract's names; key properties; every contract field exists with the same name, case and type; enum members match the contract's wire values; bound actions exist.
-2. **Read:** list with `$top`, `$select`, `$filter` on the fields the client filters on, `$orderby`; get by key; a missing key returns 404 on both.
+2. **Read:** list with `$top`, `$select`, `$filter` on the fields the client filters on, `$orderby`; get by key; a missing key returns 404 on both. **Page through more rows than one page holds** and count them against `$count=true`: on F&O this proves the adapter's paging, since following `nextLink` lost a row.
 3. **Create:** minimal valid body → 201; generated fields (`id`, numbers, timestamps) come back; a body **without `id`** and a body **without the number** still create the record and return both (measured on 10.0.46 for a non-mandatory GUID set in the table's `insert()`; see `xpp-data-entities` and `xpp-number-sequences`); a body missing a mandatory field fails on both, and the error the client shows is usable on both. A string one character over the field's length fails on BC; on F&O it's cut silently, so this case proves the adapter's length check.
    - **Dependent fields:** for every field whose BC `OnValidate` sets other fields, write it through the API and check those fields were set. F&O's OData never calls `modifiedField` (`al-to-xpp-porting`).
 4. **Update:** `PATCH` with the `@odata.etag` the read returned (`If-Match`); a stale ETag is rejected on both (412 on F&O). Re-read the row to check the change: F&O's PATCH answers with no body.
@@ -70,7 +70,7 @@ For every entity in the contract:
 
 Compare **shapes and behaviour, not values** that legitimately differ: GUIDs, numbers from a series or sequence, timestamps, ETags. Normalise those in the adapter; flag everything else.
 
-**Assert results, not status codes.** On F&O, `$apply`, a client `$skiptoken` and writes outside a changeset answer 200 or 204 and do nothing (measured). Each case checks the data: the aggregate's values, a second page with different rows, a written row read back.
+**Assert results, not status codes.** On F&O, `$apply`, a client `$skiptoken` and writes outside a changeset answer 200 or 204 and do nothing, and following `nextLink` dropped a row without an error (measured). Each case checks the data: the aggregate's values, a second page with different rows, every row counted across pages, a written row read back.
 
 ## 4. Running it
 

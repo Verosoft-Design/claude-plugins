@@ -12,7 +12,7 @@ Task Recorder stopped working on cloud-hosted environments in January 2026, and 
 
 ## Sign-in: a bearer token, no browser login
 
-Send an Entra access token for the environment as `Authorization: Bearer <token>` on **every request** of the browser context. F&O accepts it for the web client, so there's no password, no MFA prompt and no stored profile.
+Send an Entra access token for the environment as `Authorization: Bearer <token>` on every request **to the environment's origin**, and only there: the web client also calls other hosts (CDNs, telemetry), and whoever receives the token can call F&O as that user until it expires. F&O accepts it for the web client, so there's no password, no MFA prompt and no stored profile.
 
 - **Token:** `az account get-access-token --resource <environment URL> --query accessToken -o tsv`, for a user with access to F&O. On a dev environment the az CLI's delegated token is enough; no app registration. Pass it through an environment variable; never print it, log it or put it on a command line.
 - **URL:** the environment URL exactly as it's registered for sign-in. Another host name for the same VM fails sign-in (AADSTS50011).
@@ -25,9 +25,13 @@ const fno = process.env.FNO_URL, token = process.env.FNO_TOKEN;
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({
   viewport: { width: 1600, height: 900 },
-  extraHTTPHeaders: { Authorization: `Bearer ${token}` },
   // ignoreHTTPSErrors: true,   // only while the certificate is expired
 });
+// The token goes to the environment's origin only, never to a CDN or telemetry host.
+const origin = new URL(fno).origin;
+await context.route('**/*', (route) => new URL(route.request().url()).origin === origin
+  ? route.continue({ headers: { ...route.request().headers(), authorization: `Bearer ${token}` } })
+  : route.continue());
 const page = await context.newPage();
 await page.goto(`${fno}/?cmp=usmf&mi=<DisplayMenuItemName>`, { waitUntil: 'domcontentloaded', timeout: 180_000 });
 await page.waitForSelector('[role="grid"]', { timeout: 180_000 });
@@ -37,6 +41,8 @@ const rows = await page.$$eval('[role="row"]', (rs) => rs.map((r) => r.querySele
 await page.screenshot({ path: 'form.png' });
 await browser.close();
 ```
+
+The run on the 10.0.46 dev VM sent the header on every request (`extraHTTPHeaders`); this origin-only form hasn't been run yet. If the form doesn't load with it, check which origin the sign-in redirects to before widening the match.
 
 **Playwright MCP** (`scripts/mcp-launch.mjs playwright`, extra flags in `FNO_PLAYWRIGHT_ARGS`): not run against F&O yet. Without a bearer header it needs a person to sign in once with MFA in a headed browser, kept with `--user-data-dir`; never type or store their password. `.claude/fno-vm.json` (written by `fno-vm-setup`) records the URL and default company, no secrets.
 

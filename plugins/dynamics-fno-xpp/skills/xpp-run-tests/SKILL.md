@@ -33,6 +33,8 @@ curl -sS -X POST "$FNO_URL/api/services/TAGDevServices/TestRunner/RunTests" \
 
 Per class: passed and failed counts; per failing method: its name and message. Quote those.
 
+- **No rows** for a class (`"tests": []`) means nothing ran: report it as **not run**, never as passed. Look for a class-level error, a class without test methods, or one that isn't built.
+
 - **Red** must fail on your assertion: not on a missing class (not built or AOS not recycled), missing data, or an error the runner raised ("is not a … SysTest class").
 - **Green:** the same methods pass, and the class's other methods still pass.
 - **Before done:** run every test class the module has, not just the new one, and compare with the result before your change.

@@ -2,9 +2,9 @@
 
 A JSON custom service that runs named SysTest classes **inside the AOS** with `SysTestRunner` and returns one row per test method. It is how `xpp-run-tests` runs tests where `SysTestConsole.17.0.exe` can't (the 10.0.46 dev VM). Verified there on 2026-12-10: 3–4 s for 8 tests, and it went red with the real message when a test broke.
 
-**Never ship it.** It runs arbitrary test code on request. Keep it, with the tests, in a test-only module that no deployable package includes. Only system administrators may call it, and only for classes that carry your prefix, end in `Test` and extend `SysTestCase`.
+**Never ship it.** It runs arbitrary test code on request. Keep it, with the tests, in a test-only module that no deployable package includes. Only system administrators may call it, and only for classes that carry your prefix, end in `Test` and extend `SysTestCase`. The verified run had it in the dev VM's main module; the test-only module is the rule, not yet built and run.
 
-The module needs `TestEssentials` (SysTest) and `ApplicationFoundation` in its `Descriptor` `ModuleReferences`. Replace `TAG` with your prefix.
+It was verified in a module whose `Descriptor` `ModuleReferences` were `ApplicationFoundation`, `ApplicationPlatform`, `ApplicationSuite`, `Ledger` and `TestEssentials` (SysTest). Start from that set; a smaller one wasn't tried. Replace `TAG` with your prefix.
 
 ## Service class
 
@@ -21,7 +21,8 @@ public final class TAGDevTestService
     public str RunTests(str testClasses)
     {
         Newtonsoft.Json.Linq.JObject json = new Newtonsoft.Json.Linq.JObject();
-        ListEnumerator enumerator = strSplit(testClasses, ',').getEnumerator();
+        List names = strSplit(testClasses, ',');
+        ListEnumerator enumerator = names.getEnumerator();
 
         if (!isSystemAdministrator())
         {
@@ -61,6 +62,7 @@ public final class TAGTestResultListener implements SysTestListener
 {
     private Newtonsoft.Json.Linq.JArray tests = new Newtonsoft.Json.Linq.JArray();
     private Map failures = new Map(Types::String, Types::String);
+    private Set reported = new Set(Types::String);
     private int passed;
     private int failed;
 
@@ -81,14 +83,35 @@ public final class TAGTestResultListener implements SysTestListener
         test.Add('ms', new Newtonsoft.Json.Linq.JValue(System.Convert::ToInt64(_data.parmTime())));
         test.Add('message', new Newtonsoft.Json.Linq.JValue(failures.exists(key) ? failures.lookup(key) : ''));
         tests.Add(test);
+        reported.add(key);
         if (ok) { passed++; } else { failed++; }
     }
 
     public str toJson()
     {
+        // A failure that never got an endTest (a setUpTestCase or class-level error, if the
+        // runner reports one that way) becomes a failed row instead of vanishing.
+        int failedAll = failed;
+        MapEnumerator orphans = failures.getEnumerator();
+        while (orphans.moveNext())
+        {
+            str key = orphans.currentKey();
+            if (!reported.in(key))
+            {
+                str message = orphans.currentValue();
+                Newtonsoft.Json.Linq.JObject test = new Newtonsoft.Json.Linq.JObject();
+                test.Add('test', new Newtonsoft.Json.Linq.JValue(key));
+                test.Add('outcome', new Newtonsoft.Json.Linq.JValue('Failed'));
+                test.Add('ms', new Newtonsoft.Json.Linq.JValue(System.Convert::ToInt64(0)));
+                test.Add('message', new Newtonsoft.Json.Linq.JValue(message));
+                tests.Add(test);
+                failedAll++;
+            }
+        }
+
         Newtonsoft.Json.Linq.JObject json = new Newtonsoft.Json.Linq.JObject();
         json.Add('passed', new Newtonsoft.Json.Linq.JValue(System.Convert::ToInt64(passed)));
-        json.Add('failed', new Newtonsoft.Json.Linq.JValue(System.Convert::ToInt64(failed)));
+        json.Add('failed', new Newtonsoft.Json.Linq.JValue(System.Convert::ToInt64(failedAll)));
         json.Add('tests', tests);
         return Newtonsoft.Json.JsonConvert::SerializeObject(json);
     }
@@ -107,6 +130,8 @@ public final class TAGTestResultListener implements SysTestListener
 ```
 
 In the AOT XML each method is its own `<Method>` with a CDATA `<Source>` (`reference/xpp-templates.md`).
+
+The `reported` set and the orphan rows in `toJson` were added after the verified run, so they aren't compiled or run yet. Whether `SysTestRunner` ever reports a failure without an `endTest` wasn't observed either way. A class that comes back with no rows at all ran nothing: `xpp-run-tests` reports it as not run, not as passed.
 
 ## Service and service group
 
