@@ -41,6 +41,35 @@ class ConfigTests(TempTest):
         cfg = config.load(self.root / 'repo' / 'Pkg' / 'Model' / 'AxTable' / 'X.xml')
         self.assertEqual(cfg.deny_prefixes, ['Inner'])
 
+    def test_stops_at_worktree_root_where_git_is_a_file(self):
+        # In a git worktree or submodule, .git is a file pointing at the real git folder.
+        write(self.root / '.fno-xpp.json', json.dumps({'denyPrefixes': ['Outer']}))
+        write(self.root / 'wt' / '.git', 'gitdir: /elsewhere/.git/worktrees/wt\n')
+        cfg = config.load(self.root / 'wt' / 'Pkg' / 'Model' / 'AxTable' / 'X.xml')
+        self.assertIsNone(cfg.source)
+        self.assertEqual(cfg.deny_prefixes, ['EntAsset'], 'a config above a worktree root must not apply')
+
+    def test_relative_path_searches_from_its_real_folder(self):
+        (self.root / 'repo' / '.git').mkdir(parents=True)
+        write(self.root / 'repo' / '.fno-xpp.json', json.dumps({'denyPrefixes': []}))
+        (self.root / 'repo' / 'Metadata').mkdir()
+        old = os.getcwd()
+        os.chdir(self.root / 'repo' / 'Metadata')
+        try:
+            cfg = config.load(Path('Pkg') / 'Model' / 'AxTable' / 'X.xml')
+        finally:
+            os.chdir(old)
+        self.assertEqual(cfg.source, (self.root / 'repo' / '.fno-xpp.json').resolve())
+        self.assertEqual(cfg.deny_prefixes, [])
+
+    def test_docstring_example_is_valid_json(self):
+        # The example in fno_config's docstring is what people copy: it must parse as plain JSON.
+        doc = config.__doc__
+        start = doc.index('{', doc.index('.fno-xpp.json'))
+        end = doc.index('}', start) + 1
+        data = json.loads(doc[start:end])
+        self.assertEqual(sorted(data), ['contract', 'denyPrefixes'])
+
     def test_empty_list_disables(self):
         write(self.root / '.fno-xpp.json', json.dumps({'denyPrefixes': []}))
         self.assertEqual(config.load(self.root / 'a' / 'b.xml').deny_prefixes, [])
@@ -79,6 +108,22 @@ class ContractTests(TempTest):
     def test_edmx_contract(self):
         c = config.load_contract(write(self.root / 'metadata.xml', EDMX))
         self.assertEqual((c.entity_types, c.entity_sets, c.actions), ({'widget'}, {'widgets'}, {'release'}))
+
+    def test_json_contract_pairs_names_per_entity(self):
+        p = write(self.root / 'c.json', json.dumps({'entities': [
+            {'entityName': 'widget', 'entitySetName': 'widgets', 'actions': ['release']},
+            {'entityName': 'part', 'entitySetName': 'parts', 'actions': ['archive']},
+        ], 'actions': ['ping']}))
+        c = config.load_contract(p)
+        self.assertEqual(c.sets_of_type, {'widget': {'widgets'}, 'part': {'parts'}})
+        self.assertEqual(c.actions_of_type, {'widget': {'release'}, 'part': {'archive'}})
+        self.assertEqual(c.unbound_actions, {'ping'})
+
+    def test_edmx_contract_pairs_sets_and_bound_actions(self):
+        c = config.load_contract(write(self.root / 'metadata.xml', EDMX))
+        self.assertEqual(c.sets_of_type, {'widget': {'widgets'}})
+        self.assertEqual(c.actions_of_type, {'widget': {'release'}})
+        self.assertEqual(c.unbound_actions, set())
 
     def test_documented_example_contract_parses(self):
         example = Path(__file__).resolve().parents[1] / 'reference' / 'api-contract.example.json'
