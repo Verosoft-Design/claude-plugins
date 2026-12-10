@@ -42,7 +42,7 @@ await page.screenshot({ path: 'form.png' });
 await browser.close();
 ```
 
-The run on the 10.0.46 dev VM sent the header on every request (`extraHTTPHeaders`); this origin-only form hasn't been run yet. If the form doesn't load with it, check which origin the sign-in redirects to before widening the match.
+The run on the 10.0.46 dev VM sent the header on every request (`extraHTTPHeaders`); this origin-only form hasn't been run yet. Routing turns off Playwright's HTTP cache for the context, so expect it to take longer than the measured 12–14 s. If the form doesn't load with it, check which origin the sign-in redirects to before widening the match.
 
 **Playwright MCP** (`scripts/mcp-launch.mjs playwright`, extra flags in `FNO_PLAYWRIGHT_ARGS`): not run against F&O yet. Without a bearer header it needs a person to sign in once with MFA in a headed browser, kept with `--user-data-dir`; never type or store their password. `.claude/fno-vm.json` (written by `fno-vm-setup`) records the URL and default company, no secrets.
 

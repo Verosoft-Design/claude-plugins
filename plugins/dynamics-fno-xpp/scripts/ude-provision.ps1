@@ -113,10 +113,12 @@ so it reuses an existing environment only for lanes named in -ReuseExisting. It 
 environment URL from the module's raw API object (Internal.properties.linkedEnvironmentMetadata).
 Api calls the Power Platform admin API and the Power Platform API with tokens from the Azure
 CLI's sign-in (az login as a Power Platform administrator; no pac sign-in or app registration).
-Tokens stay in memory and are never printed. An environment has finance and operations apps
-when the admin API returns finOpsMetadata for it. It creates through Learn's Provision New
+Tokens stay in memory and are never printed; each is fetched again after 30 minutes or a 401,
+so a create that outlasts a token keeps polling. An environment has finance and operations
+apps when the admin API returns finOpsMetadata for it. It creates through Learn's Provision New
 Environment call (location, not macro region) and polls the environment list until the
-environment is Succeeded with finance and operations apps.
+environment is Succeeded with finance and operations apps. A failed poll doesn't end the wait,
+and once a create was sent the lanes file is written even if the final re-read fails (exit 2).
 
 .PARAMETER TenantId
 -Tool Api: the directory to get tokens for, when it isn't az's default subscription's tenant.
@@ -189,6 +191,8 @@ $PpApiBase = 'https://api.powerplatform.com'
 $BapResource = 'https://service.powerapps.com/'
 $PpApiResource = 'https://api.powerplatform.com'
 $PollSeconds = 60
+$PollErrorLimit = 10
+$TokenMaxAgeMinutes = 30
 $script:Tokens = @{}
 $script:ApiEnvironments = @()
 
@@ -245,30 +249,38 @@ function Invoke-PacJson([string[]]$PacArgs) {
     return $list
 }
 
-# -Tool Api: a token from the Azure CLI's sign-in, kept in memory, never printed.
-function Get-ApiToken([string]$Resource) {
-    if (-not $script:Tokens.ContainsKey($Resource)) {
+# -Tool Api: a token from the Azure CLI's sign-in, kept in memory, never printed. An access token
+# lasts about an hour and a create can take longer, so a token is reused for at most
+# $TokenMaxAgeMinutes (az then hands back its cached token or a refreshed one), and -Fresh asks
+# again after a 401.
+function Get-ApiToken([string]$Resource, [switch]$Fresh) {
+    $cached = $script:Tokens[$Resource]
+    if ($Fresh -or -not $cached -or ((Get-Date) - $cached.At).TotalMinutes -ge $TokenMaxAgeMinutes) {
         $azArgs = @('account', 'get-access-token', '--resource', $Resource, '--query', 'accessToken', '--output', 'tsv')
         if ($TenantId) { $azArgs += @('--tenant', $TenantId) }
         $r = Invoke-Native 'az' $azArgs
         # Only stderr goes into the message: stdout is the token.
         if ($r.Code -ne 0 -or -not "$($r.Out)".Trim()) { throw "az account get-access-token --resource $Resource failed (exit $($r.Code)): $($r.Err)" }
-        $script:Tokens[$Resource] = "$($r.Out)".Trim()
+        $script:Tokens[$Resource] = [pscustomobject]@{ Value = "$($r.Out)".Trim(); At = Get-Date }
     }
-    return $script:Tokens[$Resource]
+    return $script:Tokens[$Resource].Value
 }
 
 # -Tool Api: one call. Returns the status, the headers and the parsed JSON body; throws with the
 # service's error body on an HTTP error (Invoke-WebRequest throws on 4xx and 5xx in both editions).
+# A 401 is retried once with a fresh token: the service didn't act on the request.
 function Invoke-Api([string]$Method, [string]$Url, [string]$Resource, $Body = $null) {
-    $request = @{ Method = $Method; Uri = $Url; UseBasicParsing = $true
-        Headers = @{ Authorization = "Bearer $(Get-ApiToken $Resource)"; Accept = 'application/json' } }
-    if ($null -ne $Body) { $request.Body = ($Body | ConvertTo-Json -Depth 20); $request.ContentType = 'application/json' }
-    try { $response = Invoke-WebRequest @request }
-    catch {
-        $status = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 'no answer' }
-        $detail = if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
-        throw "$Method $(([System.Uri]$Url).AbsolutePath) failed (HTTP $status): $detail"
+    for ($attempt = 1; ; $attempt++) {
+        $request = @{ Method = $Method; Uri = $Url; UseBasicParsing = $true
+            Headers = @{ Authorization = "Bearer $(Get-ApiToken $Resource -Fresh:($attempt -gt 1))"; Accept = 'application/json' } }
+        if ($null -ne $Body) { $request.Body = ($Body | ConvertTo-Json -Depth 20); $request.ContentType = 'application/json' }
+        try { $response = Invoke-WebRequest @request; break }
+        catch {
+            $status = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 'no answer' }
+            if ($status -eq 401 -and $attempt -eq 1) { continue }
+            $detail = if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+            throw "$Method $(([System.Uri]$Url).AbsolutePath) failed (HTTP $status): $detail"
+        }
     }
     $json = $null
     if ($response.Content -is [string] -and $response.Content.Trim()) { $json = $response.Content | ConvertFrom-Json }
@@ -640,9 +652,22 @@ foreach ($lane in $toCreate) {
                 throw "the create answered $opStatus $($created.Json.errorDetail | ConvertTo-Json -Depth 6 -Compress)"
             }
             Write-Host "  accepted (HTTP $($created.Status)$(if ($opStatus) { ", $opStatus" })); polling the environment list every $PollSeconds s..."
+            # Learn documents no operation-status call for this API, so the poll reads the
+            # environment list. A failed poll (throttled, a service error, a token that won't
+            # refresh) doesn't end the wait; $PollErrorLimit failures in a row do.
             $state = 'not listed yet'
+            $pollErrors = 0
             while ($true) {
-                $seen = @(Get-AllEnvironments | Where-Object { Test-HasName $_ $name }) | Select-Object -First 1
+                $seen = $null
+                try {
+                    $seen = @(Get-AllEnvironments | Where-Object { Test-HasName $_ $name }) | Select-Object -First 1
+                    $pollErrors = 0
+                } catch {
+                    $pollErrors++
+                    $state = "the last poll failed: $($_.Exception.Message)"
+                    Write-Host "  poll failed ($pollErrors in a row): $($_.Exception.Message)" -ForegroundColor Yellow
+                    if ($pollErrors -ge $PollErrorLimit) { throw "$PollErrorLimit polls in a row failed ($state)." }
+                }
                 if ($seen) {
                     $state = "$($seen.ProvisioningState)$(if (-not $seen.HasFno) { ', finance and operations apps not there yet' })"
                     if ($seen.ProvisioningState -eq 'Succeeded' -and $seen.HasFno) { break }
@@ -675,9 +700,20 @@ foreach ($lane in $toCreate) {
     }
 }
 
-# Re-read so the lanes file has IDs and URLs for created and reused environments.
-$all = @(Get-AllEnvironments)
-$fnoIds = Get-FnoEnvironmentIds
+# Re-read so the lanes file has IDs and URLs for created and reused environments. A create may
+# have been sent, so a failed re-read still writes the lanes file (lanes marked unknown) and
+# exits 2, never 1 ("nothing created").
+$all = @()
+$fnoIds = $null
+$rereadError = $null
+try {
+    $all = @(Get-AllEnvironments)
+    $fnoIds = Get-FnoEnvironmentIds
+} catch {
+    $rereadError = $_.Exception.Message
+    $failed = $true
+    Write-Host "Couldn't re-read the environments: $rereadError" -ForegroundColor Red
+}
 $result = [ordered]@{}
 foreach ($lane in $Lanes) {
     $name = $names[$lane]
@@ -685,7 +721,9 @@ foreach ($lane in $Lanes) {
     $id = Get-EnvId $found
     $url = Get-EnvUrl $found
     $entry = [ordered]@{ environment = $name; environmentId = $id; url = $url; developer = $null; status = 'ready' }
-    if (-not $found) {
+    if ($rereadError) {
+        $entry.status = "unknown: the environments couldn't be re-read ($rereadError). Check $name in the admin center, then rerun the dry run."
+    } elseif (-not $found) {
         $entry.status = 'missing: check the admin center'; $failed = $true
     } elseif (-not $url) {
         $entry.status = "URL unknown: check in the admin center that the domain is '$name', and put its URL in this entry before using this lane."

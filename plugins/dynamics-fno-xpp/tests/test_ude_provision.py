@@ -139,7 +139,9 @@ $a = @($args)
 Add-Content -LiteralPath $env:FNO_TEST_CALLS -Value (ConvertTo-Json -InputObject (@('az') + $a) -Compress)
 if ($env:FNO_TEST_AZ_FAIL) { exit 1 }
 $resource = $a[[array]::IndexOf($a, '--resource') + 1]
-'fake-token-' + ($resource -replace '[^a-z]', '')
+# A new token on every call, as if az refreshed it: the server can tell them apart.
+$n = @(Get-Content -LiteralPath $env:FNO_TEST_CALLS).Count
+'fake-token-' + ($resource -replace '[^a-z]', '') + "-$n"
 exit 0
 '''
 
@@ -346,8 +348,29 @@ class FakePowerPlatform(http.server.ThreadingHTTPServer):
         self.mode = 'Region'
         self.finops_total = 102400.0
         self.create_fno = True
+        self.post_answer = (202, {})
+        self.posted = False
+        self.polls = 0               # first-page environment reads after the POST
+        self.ready_after_polls = 0   # >0: the new environment is Creating until then
+        self.expire_at_poll = 0      # >0: every admin-API token seen so far expires at that poll
+        self.admin_api_down = False  # True: every admin-API call after the POST answers 401
+        self.admin_tokens = set()
+        self.expired = set()
 
-    def answer(self, method, path, query, body):
+    def answer(self, method, path, query, body, auth):
+        admin = path.startswith(BAP)
+        if self.posted and method == 'GET' and path == f'{BAP}/scopes/admin/environments' and 'page=2' not in query:
+            self.polls += 1
+            if self.polls == self.expire_at_poll:
+                self.expired |= self.admin_tokens | {auth}
+            if self.ready_after_polls and self.polls > self.ready_after_polls:
+                props = self.environments[-1]['properties']
+                props['provisioningState'] = 'Succeeded'
+                props['finOpsMetadata'] = {'type': 'Internal', 'url': 'https://new.operations.example.invalid/'}
+        if auth in self.expired or (admin and self.posted and self.admin_api_down):
+            return 401, {'error': {'code': 'ExpiredAuthenticationToken', 'message': 'The access token has expired.'}}
+        if admin:
+            self.admin_tokens.add(auth)
         if method == 'GET' and path == f'{BAP}/scopes/admin/environments':
             # Two pages when there are two environments or more, so nextLink is followed.
             if 'page=2' in query:
@@ -377,9 +400,14 @@ class FakePowerPlatform(http.server.ThreadingHTTPServer):
                                               capacity_row('FinOpsDatabase', self.finops_total, 20992.0,
                                                            'Available' if self.finops_total > 20992.0 else 'NotAvailable')]}
         if method == 'POST' and path == '/environmentmanagement/provisioning/environments':
-            meta = body['linkedEnvironmentMetadata']
-            self.environments.append(api_env(len(self.environments) + 1, body['displayName'], meta['domainName'], fno=self.create_fno))
-            return 202, {}
+            self.posted = True
+            status, payload = self.post_answer
+            if status < 300 and payload.get('status') not in ('Failed', 'ValidationFailed'):
+                meta = body['linkedEnvironmentMetadata']
+                slow = self.ready_after_polls > 0
+                self.environments.append(api_env(len(self.environments) + 1, body['displayName'], meta['domainName'],
+                                                 fno=self.create_fno and not slow, state='Creating' if slow else 'Succeeded'))
+            return status, payload
         return 404, {'error': {'code': 'NotFound', 'message': f'{method} {path}'}}
 
 
@@ -397,9 +425,9 @@ class FakePowerPlatformHandler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         length = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(length)) if length else None
-        self.server.calls.append({'method': method, 'path': url.path, 'query': url.query,
-                                  'auth': self.headers.get('Authorization'), 'body': body})
-        status, payload = self.server.answer(method, url.path, url.query, body)
+        auth = self.headers.get('Authorization')
+        status, payload = self.server.answer(method, url.path, url.query, body, auth)
+        self.server.calls.append({'method': method, 'path': url.path, 'query': url.query, 'auth': auth, 'body': body, 'status': status})
         data = json.dumps(payload).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -454,8 +482,8 @@ class UdeProvisionApiTests(unittest.TestCase):
         self.assertEqual(self.posts(), [])
         self.assertTrue(any('page=2' in c['query'] for c in self.server.calls), 'nextLink not followed')
         tokens = {c['path'].split('/')[1]: c['auth'] for c in self.server.calls}
-        self.assertEqual(tokens['providers'], 'Bearer fake-token-httpsservicepowerappscom')
-        self.assertEqual(tokens['licensing'], 'Bearer fake-token-httpsapipowerplatformcom')
+        self.assertTrue(tokens['providers'].startswith('Bearer fake-token-httpsservicepowerappscom-'), tokens)
+        self.assertTrue(tokens['licensing'].startswith('Bearer fake-token-httpsapipowerplatformcom-'), tokens)
         self.assertFalse(self.lanes.exists())
 
     def test_capacity_given_by_hand_replaces_the_api_figure(self):
@@ -463,6 +491,10 @@ class UdeProvisionApiTests(unittest.TestCase):
         r, out = self.run_api('-AvailableOperationsDbGB', '20')
         self.assertEqual(r.returncode, 0, out)
         self.assertIn('-AvailableOperationsDbGB 20 given: it replaces what the API reports (-20.5 GB)', out)
+        # A dry run of a lane to create sends nothing.
+        self.assertIn('Dry run: nothing was created.', out)
+        self.assertEqual(self.posts(), [])
+        self.assertFalse(self.lanes.exists())
 
     def test_creates_sandbox_with_dev_tools_and_records_it(self):
         r, out = self.run_api('-Apply')
@@ -498,16 +530,63 @@ class UdeProvisionApiTests(unittest.TestCase):
         self.assertEqual(self.posts(), [])
 
     def test_currency_macro_region_and_sign_in_are_checked(self):
-        r, out = self.run_api(currency='XYZ')
+        # With -Apply: a failed check sends no POST.
+        r, out = self.run_api('-Apply', currency='XYZ')
         self.assertEqual(r.returncode, 1, out)
         self.assertIn("-Currency 'XYZ' isn't offered in unitedstates", out)
         self.server.mode = 'MacroRegion'
-        r, out = self.run_api()
+        r, out = self.run_api('-Apply')
         self.assertEqual(r.returncode, 1, out)
         self.assertIn('provisions by macro region', out)
-        r, out = self.run_api(env={'FNO_TEST_AZ_FAIL': '1'})
+        r, out = self.run_api('-Apply', env={'FNO_TEST_AZ_FAIL': '1'})
         self.assertEqual(r.returncode, 1, out)
         self.assertIn('az login', out)
+        self.assertEqual(self.posts(), [])
+        self.assertFalse(self.lanes.exists())
+
+    def entry(self):
+        return json.loads(self.lanes.read_text(encoding='utf-8-sig'))[self.LANE]
+
+    def az_calls(self, resource):
+        lines = self.calls.read_text(encoding='utf-8-sig').splitlines() if self.calls.exists() else []
+        return [c for c in map(json.loads, lines) if c[:1] == ['az'] and resource in c]
+
+    def test_token_expiring_mid_poll_is_refreshed(self):
+        # The environment is Creating at the first poll; at the second, every admin-API token
+        # handed out so far expires, as one would during a create longer than an hour.
+        self.server.ready_after_polls = 2
+        self.server.expire_at_poll = 2
+        r, out = self.run_api('-Apply')
+        self.assertEqual(r.returncode, 0, out)
+        self.assertIn(401, [c['status'] for c in self.server.calls])
+        self.assertEqual(len(self.az_calls('https://service.powerapps.com/')), 2, 'one token at the start, a fresh one after the 401')
+        self.assertEqual(self.entry()['status'], 'ready')
+        self.assertNotIn('poll failed', out)
+
+    def test_failed_polls_and_reread_still_write_the_lanes_file(self):
+        # After the POST the admin API refuses every token, fresh ones too.
+        self.server.ready_after_polls = 99
+        self.server.admin_api_down = True
+        r, out = self.run_api('-Apply')
+        self.assertEqual(r.returncode, 2, out)   # not 1, "nothing created": a create was sent
+        self.assertIn('poll failed (1 in a row)', out)
+        self.assertIn("Couldn't re-read the environments", out)
+        self.assertTrue(self.entry()['status'].startswith("unknown: the environments couldn't be re-read"), self.entry())
+
+    def test_create_answering_an_error_is_a_failure(self):
+        self.server.post_answer = (400, {'errorDetail': {'code': 'DomainNameInUse', 'fieldErrors': {}}})
+        r, out = self.run_api('-Apply')
+        self.assertEqual(r.returncode, 2, out)
+        self.assertIn('failed (HTTP 400)', out)
+        self.assertIn('DomainNameInUse', out)
+        self.assertNotIn('create returned', out)
+        self.assertTrue(self.entry()['status'].startswith('missing'), self.entry())
+        self.server.post_answer = (201, {'status': 'ValidationFailed', 'errorDetail': {'code': 'TemplateNotAvailable'}})
+        r, out = self.run_api('-Apply')
+        self.assertEqual(r.returncode, 2, out)
+        self.assertIn('the create answered ValidationFailed', out)
+        self.assertIn('TemplateNotAvailable', out)
+        self.assertEqual(len(self.posts()), 2)
 
 
 if __name__ == '__main__':
