@@ -40,7 +40,7 @@ The build is the VM's (above); everything after it runs against the lane's envir
 | Loop | Command | Verified |
 | --- | --- | --- |
 | Package | `ude-deploy.ps1 -PackageOnly` on the VM | yes: 16 s warm, 24 s cold |
-| Deploy, code only | `ude-deploy.ps1` (`pac package deploy --package-type erp … --db-sync None`, per module) | yes: 96–110 s a module, then the AOS restarts (first OData call 28 s) |
+| Deploy, code only | `ude-deploy.ps1` (`pac package deploy --package-type erp … --db-sync None`, per module) | yes: 96–112 s a module, then the AOS restarts (first OData call 28 s) |
 | Deploy with a sync | `ude-deploy.ps1 -Mode Unified` (Package Deployer, full sync) | yes: 24.6 min |
 | Module sync | `--db-sync Module` | **fails with pac 2.17.1** (`fno-ude` section 4) |
 | SysTest | in-AOS runner (`xpp-run-tests`), pointed at the UDE's finance and operations URL | yes: 14 tests 14–18 s warm, 69.5 s on the first run after a deploy |
@@ -48,7 +48,7 @@ The build is the VM's (above); everything after it runs against the lane's envir
 | Custom service | `POST /api/services/…` | yes: 0.35 s a call |
 | UI | Playwright with a bearer header | **no: needs an interactive sign-in** (`fno-ude`, "The web client on a UDE needs an interactive sign-in"); keep UI checks on a dev VM |
 
-**The inner loop on a UDE:** build on the VM, deploy code only, then SysTest, OData or a custom service: the measured steps add up to about **3 minutes plus the build** for one module (package 16 s, deploy 96–110 s, AOS warm-up about 30 s, tests 15 s). A change to a table, view, entity, menu item, form or security object needs the full-sync deploy instead: about **25 minutes**.
+**The inner loop on a UDE:** build on the VM, deploy code only, then SysTest, OData or a custom service: measured end to end at **2 min 45 s** for one changed test module: build 23 s (warm), package and deploy 132 s, the changed test class 10 s right after the deploy. A change to a table, view, entity, menu item, form or security object needs the full-sync deploy instead: about **25 minutes**.
 
 A clean BP check is not a build: xppbp reads the last *compiled* metadata and does not diagnose compiler errors. A build is not behaviour: it says nothing about defaults, validation or posting. Most X++ bugs are behaviour bugs.
 
