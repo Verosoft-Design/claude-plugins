@@ -90,40 +90,63 @@ Per lane, as that lane's own Windows account (Visual Studio keeps one active met
 
 ## 4. Build, deploy, sync (per lane, to its own environment)
 
-**Status: verified on one UDE (2026-12-11)**, 10.0.49 (Finance template, no demo data, provisioned without test modules), driven over SSH from a Linux agent box. Two modules (a product and its SysTest module) were built on a 10.0.46 build VM with `labelc` and `xppc`, packaged and deployed by `scripts/ude-deploy.ps1` without Visual Studio, signed in as the VM's managed identity: no person, no secret. A 10.0.46 build ran on the 10.0.49 environment, as Learn says an older build does. [Inner loop]
+**Status: verified on one UDE (2026-12-11)**, 10.0.49 (Finance template, no demo data, provisioned without test modules), driven over SSH from a Linux agent box. Two modules (a product and its SysTest module) were built on a 10.0.46 build VM with `labelc` and `xppc`, packaged and deployed by `scripts/ude-deploy.ps1` without Visual Studio, signed in as the VM's managed identity: no person, no secret. A 10.0.46 build ran on the 10.0.49 environment, as Learn says an older build does. [Inner loop] A figure is one run unless a count is given.
 
-| Step | Command (verified) | Measured |
+| Step | Command | Measured |
 | --- | --- | --- |
-| Build | on the build VM, `labelc` then `xppc` per module (`xpp-build`) | the VM's own times; 271 s for both modules on the first build after a boot |
-| Package | `powershell -File ude-deploy.ps1 -Modules <A>,<B> -WorkDir <folder> -PackageOnly`: `New-XppRuntimePackage` per module, `CreateMetadataPackage`, the platform version, `ModelUtil.exe -convertToUnifiedPackage` | 24 s cold, 16 s warm (a 0.2 MB package) |
-| Deploy, code only | `ude-deploy.ps1 -Modules <A>,<B> -WorkDir <folder> -Environment <Dataverse URL> -Pac <pac.exe>` (`-Mode Erp`, the default): per module, `pac package deploy --package-type erp --package <module>.zip --release-type Dev --db-sync None --environment <URL>` | **96–112 s a module** (five runs); the AOS restarts, and the first OData call after it took 28 s. **A changed build arrives:** a test method added to the test module ran on the UDE 10 s after its deploy, and was gone after the revert was deployed |
+| Build | on the build VM, `labelc` then `xppc` per module (`xpp-build`) | 271 s for both modules on the first build after a boot (`xppc` took 216 s of it, for the product module); 23 s for the test module warm, copying the change to the VM included |
+| Package | `powershell -NoProfile -NonInteractive -File ude-deploy.ps1 -Modules <A>,<B> -WorkDir <drive>:\fno-ude\<lane> -PackageOnly`: `New-XppRuntimePackage` per module, `CreateMetadataPackage`, the platform version, `ModelUtil.exe -convertToUnifiedPackage` | both modules 24.4 s cold and 16.0 s warm (a 0.2 MB package); the test module alone 8.9 s, twice |
+| Deploy, code only | `powershell -NoProfile -NonInteractive -File ude-deploy.ps1 -Modules <A>,<B> -WorkDir <drive>:\fno-ude\<lane> -Environment <Dataverse URL> -Pac <pac.exe>` (`-Mode Erp`, the default): per module, `pac package deploy --package-type erp --package <module>.zip --release-type Dev --db-sync None --environment <URL>` | **96–112 s a module, six runs** (110.5, 98.4, 96.3, 112.0, 111.3 and 112.0 s), after pac's sign-in; the AOS restarts, and the first call to the module's entity after it took 28.4 s. **A changed build arrives:** a test method added to the test module passed on the UDE right after its deploy, and was gone after the revert was deployed |
 | Deploy with a database sync | `ude-deploy.ps1 … -Mode Unified`: `pac package deploy --package TemplatePackage.dll --environment <URL>` (Package Deployer). The sync is the one the package's module definitions ask for: a full sync | **24.6 min** (first deploy of both modules) |
-| Database sync only | `pac package db-sync --db-sync Full --environment <URL>`. **A bare `pac package db-sync` is the same:** without `--db-sync` it starts a full sync, with no prompt | 24.8 min, measured with the bare command |
-| Module sync | `--db-sync Module --modules <Module>`, on `deploy` or `db-sync` | **fails with pac 2.17.1**, twice: DBSync `FailedDependency` after 174 s, with the code already applied. pac wraps the list in JSON, Microsoft's sync tool gets `-module "{Modules:[TAG]}"`, and its logger throws `FormatException` on the braces |
-| SysTest | the in-AOS runner (`xpp-run-tests`), unchanged | 14 tests: 69.5 s on the first run after a deploy, 14–18 s warm; 18 tests 23 s |
-| OData and custom services | `/data/<set>` and `/api/services/…` on the finance and operations URL, with an Azure CLI token or an Entra app (`fno-contract-tests`, `xpp-custom-services`) | first OData call after the first deploy 54 s, then 0.36–0.53 s a call; a custom service 0.35 s |
+| Database sync only | **Not run:** `pac package db-sync --db-sync Full --environment <URL>`, the explicit form. **Measured:** the bare `pac package db-sync`, which starts a full sync with no prompt | 24.8 min (the bare command, run once by accident; from the environment's operation history) |
+| Module sync | `--db-sync Module --modules <Module>`, on `deploy` or `db-sync` | **fails with pac 2.17.1**, twice: pac exits 1 with DBSync `FailedDependency` after 173 s (173.2 and 173.6 s), with the code already applied. pac wraps the list in JSON, Microsoft's sync tool gets `-module "{Modules:[TAG]}"`, and its logger throws `FormatException` on the braces |
+| SysTest | the in-AOS runner (`xpp-run-tests`), unchanged | 14 tests: 69.5 s on the first run after the first deploy. 18 tests: 23.4 s, then 18.3 s and 16.5 s warm, and 21 s right after a code-only deploy |
+| OData and custom services | `/data/<set>` and `/api/services/…` on the finance and operations URL, with an Azure CLI token or an Entra app (`fno-contract-tests`, `xpp-custom-services`) | `$metadata` before the modules: 54.9 MB in 15.2 s. The first call to the module's entity: 54.3 s after the first deploy, 28.4 s after a code-only deploy. Warm: GET 0.40–0.53 s, POST 0.42 s (4.1 s the first time), DELETE 0.36–0.93 s; a custom service 0.35 s |
 | UI | needs an interactive sign-in (below) | |
 | Logs | the Dataverse table `msprov_operationhistory` (the *Finance and Operations Package Manager* app's *Operation History*): one row per deploy or sync, with its payload (`msprov_operationproperties`: sync mode, modules, packages) and `operationlogs.zip` in the file column `msprov_logs` (apply-package, sync-modules and the sync error). Those logs name the environment's SQL server and database: keep them private | |
 
-**Pick the deploy by what changed.** The database sync covers more than tables: the incremental sync list in a deploy's payload names tables, views and their extensions, menu items, forms, reports, KPIs and security roles, duties, privileges and policies. So `-Mode Erp` (about 2 minutes a module) is for changed X++ code and labels in objects the environment already has; a new or changed table, view, data entity, menu item, form or security object goes through `-Mode Unified` (about 25 minutes) until module sync works. The script waits and retries while the environment runs another operation (pac answers "Request cannot be accepted on the host environment with state: ExternalOrchestration"). [pac package]
+**Pick the deploy by what changed.** The database sync covers more than tables: the incremental sync list in a deploy's payload names tables, views and their extensions, menu items, forms, reports, KPIs and security roles, duties, privileges and policies. So `-Mode Erp` (about 2 minutes a module) is for changed X++ code and labels in objects the environment already has; a new or changed table, view, data entity, menu item, form or security object goes through `-Mode Unified` (about 25 minutes) until module sync works. [pac package]
 
-One-time setup, per build VM and lane environment (verified):
+**What `ude-deploy.ps1` checks, since agents run it unattended:**
 
-1. **pac with `package deploy`:** only the .NET Framework build has it. Download the NuGet package `Microsoft.PowerApps.CLI` (2.17.1 was used), check its Authenticode signature (Microsoft Corporation), unzip it, and pass `tools\pac.exe` as `-Pac`. The dotnet-tool build (`pac` on Linux) doesn't have `package deploy`. [pac package]
-2. **A system-assigned managed identity on the build VM** (`az vm identity assign`, 33 s), and in each lane's environment an **application user** for the identity's application ID with **System Administrator**: the admin center (*Settings > Users + permissions > Application users*), or the Dataverse Web API (`POST /api/data/v9.2/systemusers` with `applicationid` and the root business unit, then `POST systemusers(<id>)/systemuserroles_association/$ref` to the System Administrator role). Every process on the VM can get that identity's token, so add it only to the lanes' own UDEs.
-3. `pac auth create --name <profile> --managedIdentity --environment <Dataverse URL>` (7–12 s): `ude-deploy.ps1 -Auth ManagedIdentity` (the default) runs it on every deploy. A service principal's profile works the same way with `-Auth Profile -ProfileName <name>`.
+- A deploy counts only when pac exits 0 **and** prints its success line: "Deploy completed successfully." (erp) or "Package deployed successfully" (Package Deployer). Every measured success printed it; the failed module syncs didn't.
+- Each pac call has a time limit: `-TimeoutMinutes`, 20 for Erp and 60 for Unified by default, and 5 for the sign-in. When it runs out, the script kills pac's process tree and fails. The operation may still be running in the environment: read `msprov_operationhistory` before deploying again. Run once on the UDE with a 0.2-minute limit: no pac process was left, and the deploy pac had started went on in the environment.
+- While the environment runs another operation, pac answers with the state `ExternalOrchestration`: "Request cannot be accepted on the host environment with state: ExternalOrchestration" from Package Deployer, `EnvironmentStateInvalid` … "Current state: 'ExternalOrchestration'" from an erp deploy. The script waits a minute and tries again, for up to `-BusyWaitMinutes`.
+- When an Erp deploy fails after earlier modules went in, it names the modules deployed and not deployed: the environment then runs a mix of old and new code.
+- `-PackageOnly` records the packaged modules in the work folder's `.ude-deploy` marker. `-DeployOnly` refuses a module the package doesn't hold, and in Unified mode anything but the exact packaged set.
+- Before packaging, it prints when each module's DLL was written, so a stale build, or another lane's, shows.
+
+One-time setup, per build VM and lane environment (done once, for one build VM and one UDE):
+
+1. **pac with `package deploy`:** only the .NET Framework build has it. Download the NuGet package `Microsoft.PowerApps.CLI` (2.17.1 was used), check its Authenticode signature (Microsoft Corporation), unzip it, and pass `tools\pac.exe` as `-Pac` (for example `<drive>:\fno-ude\tools\pac\tools\pac.exe`). The dotnet-tool build (`pac` on Linux) doesn't have `package deploy`. [pac package]
+2. **A system-assigned managed identity on the build VM** (`az vm identity assign`, 33 s), and in each lane's environment an **application user** for the identity's application ID with **System Administrator**. It was created through the Dataverse Web API: `POST /api/data/v9.2/systemusers` with `applicationid` and the root business unit, then `POST systemusers(<id>)/systemuserroles_association/$ref` to the System Administrator role. The admin center (*Settings > Users + permissions > Application users*) does the same; it wasn't used. System Administrator because Learn requires that role of the account used for development in the environment [Install tools]; a narrower role wasn't tried.
+3. `pac auth create --name ude-deploy-mi-<lane> --managedIdentity --environment <Dataverse URL>`: 11.6 s by hand, 6.9–11.2 s in six script runs. `ude-deploy.ps1 -Auth ManagedIdentity` (the default) deletes and creates that one profile on every deploy. It is named after the work folder's last segment, the lane, and the script deletes no profile whose name doesn't start with `ude-deploy-mi-`. A service principal's profile works with `-Auth Profile -ProfileName <name>`: the script selects it and never creates, changes or deletes it.
+
+**The managed identity is System Administrator in every lane's UDE.** Whoever can run code on the build VM can get its token, so:
+
+- add its application user to the lanes' own UDEs only: never to a sandbox, a production environment or any other environment;
+- remove that application user when a lane's environment is retired;
+- keep sign-in to the build VM to the people and agents who run lanes.
+
+"One UDE per lane" is therefore a convention, not something the identity enforces: a lane on the VM can deploy to another lane's UDE. Give each lane only its own environment's URL.
+
+**Lanes share the build VM:**
+
+- **PackagesLocalDirectory is shared.** `xpp-build` writes `<PackagesLocalDirectory>\<Module>\bin`, and `ude-deploy.ps1` packages from there, so two lanes building the same module deploy each other's binaries. Build and package a module under one lock, one lane at a time, from the build until `-PackageOnly` or the deploy has packaged it. A lane that needs its own copy builds into its own folder and passes `-PackagesRoot`.
+- **One work folder per lane**, `<drive>:\fno-ude\<lane>`: the managed identity's profile is named after it, so lanes don't replace each other's profile.
+- **pac keeps its profiles per Windows user**, in `%LOCALAPPDATA%\Microsoft\PowerAppsCli\` (`authprofiles_v2.json`, with `usersettings.json`): cached tokens and, for a service principal, what pac needs to sign in as it. The active profile is per Windows user too, so lanes that share a Windows account should all use `-Auth ManagedIdentity`; a lane with a service principal's profile uses its own Windows account. Never copy that folder into a work folder or a repository.
 
 Traps, each hit once:
 
 - **The package needs a platform version.** `CreateMetadataPackage` leaves `/HotfixInstallationInfo/PlatformVersion` empty, ModelUtil copies it into each module's `fnomoduledefinition.json`, and Package Deployer fails with "Validating Finance and Operations Module Details … General Failure" ("Value cannot be null. Parameter name: v1" in its log). `ude-deploy.ps1` writes the version of the VM's `ModelUtil.exe`.
 - **`--package-type erp` takes a module zip** (`unified\PackageAssets\<module>_<version>_managed.zip`), not `TemplatePackage.dll`: with the DLL, pac fails with "End of Central Directory record could not be found".
-- **A bare `pac package db-sync` is a full sync** of the whole environment (24.8 min). Pass `--db-sync` every time.
+- **A bare `pac package db-sync` is a full sync** of the whole environment (24.8 min, run once by accident). Pass `--db-sync` every time.
 - **No test modules needed for SysTest classes:** the test module references Test Essentials but uses only the `SysTest*` classes, which are in Application Foundation; it deployed and ran on a UDE provisioned without test modules. A test model that calls code from the test modules isn't covered by this.
 - **Compile against the environment's version when it matters:** the VM's metadata is 10.0.46, so code that needs an API added later won't compile there. Visual Studio's *Connect to Dataverse* (section 3) downloads the environment's own metadata.
 
-Rules: deploy only from the lane's worktree to the lane's environment; keep model and module names equal for new models (`module name = model name`); keep what's deployed in git, since switching branches and deploying can leave the environment inconsistent. [Inner loop] [pac package] [FAQ]
+Rules: build from the lane's own worktree, then package and deploy under the same lock, to the lane's environment only; keep model and module names equal for new models (`module name = model name`); keep what's deployed in git, since switching branches and deploying can leave the environment inconsistent. [Inner loop] [pac package] [FAQ]
 
-Not verified on a UDE: Visual Studio's *Deploy models* and *Build models* with "Deploy to connected online environment", `pac package compile`, `pac package init`, and a deploy with `--db-sync Incremental` (it also needs `--argument-file`). [pac package]
+Not verified on a UDE: Visual Studio's *Deploy models* and *Build models* with "Deploy to connected online environment", `pac package compile`, `pac package init`, `pac package db-sync --db-sync Full`, and a deploy with `--db-sync Incremental` (it also needs `--argument-file`). [pac package]
 
 ### The web client on a UDE needs an interactive sign-in
 
@@ -132,9 +155,11 @@ Measured on 2026-12-11: a UDE's finance and operations host answers every web-cl
 What a dedicated UI-test account would take (not set up; the decision belongs to the tenant's admins):
 
 - A Microsoft Entra user with no Microsoft 365 licence, used for nothing but UI tests. Not someone's own account: a saved session signs in to every app its account can open.
-- In each lane's UDE, a finance and operations user for that account (Alias = its UPN, `NetworkDomain` `https://sts.windows.net/`), holding System administrator or the roles under test.
+- In each lane's UDE, a finance and operations user for that account (Alias = its UPN, `NetworkDomain` `https://sts.windows.net/`), holding only the roles under test.
+- A Conditional Access policy that lets the account sign in to the finance and operations app and nothing else.
 - One interactive sign-in with MFA in a Playwright browser by the person who holds the account's MFA: `npx -y playwright@<the repo's version> open --save-storage <state.json> "<fnoUrl>/?cmp=<company>"`, then close the window once the dashboard shows.
 - The saved state (cookies for the Entra sign-in and the finance and operations host) on the agent box in `~/.config/verosoft/fno/`, mode 600, never committed or printed. Playwright loads it with `storageState`. It lasts as long as Entra's session lifetime and conditional access allow; a sign-in-frequency policy brings the sign-in back.
+- Traces, HAR files and videos from a signed-in run carry the same cookies and tokens: keep them on the agent box, never in git or a PR attachment.
 
 ## 5. Limits to plan around
 

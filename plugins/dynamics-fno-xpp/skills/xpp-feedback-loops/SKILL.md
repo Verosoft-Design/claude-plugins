@@ -39,16 +39,16 @@ The build is the VM's (above); everything after it runs against the lane's envir
 
 | Loop | Command | Verified |
 | --- | --- | --- |
-| Package | `ude-deploy.ps1 -PackageOnly` on the VM | yes: 16 s warm, 24 s cold |
-| Deploy, code only | `ude-deploy.ps1` (`pac package deploy --package-type erp … --db-sync None`, per module) | yes: 96–112 s a module, then the AOS restarts (first OData call 28 s) |
+| Package | `ude-deploy.ps1 -PackageOnly` on the VM | yes: both modules 16.0 s warm, 24.4 s cold; one module 8.9 s |
+| Deploy, code only | `ude-deploy.ps1` (`pac package deploy --package-type erp … --db-sync None`, per module) | yes: 96–112 s a module in six runs, then the AOS restarts (first call to the new entity 28.4 s) |
 | Deploy with a sync | `ude-deploy.ps1 -Mode Unified` (Package Deployer, full sync) | yes: 24.6 min |
 | Module sync | `--db-sync Module` | **fails with pac 2.17.1** (`fno-ude` section 4) |
-| SysTest | in-AOS runner (`xpp-run-tests`), pointed at the UDE's finance and operations URL | yes: 14 tests 14–18 s warm, 69.5 s on the first run after a deploy |
-| OData | `curl` with a token to `/data/<set>` | yes: 0.36–0.53 s a call warm; 54 s for the first call after the first deploy |
+| SysTest | in-AOS runner (`xpp-run-tests`), pointed at the UDE's finance and operations URL | yes: 18 tests 16.5–23.4 s, 21 s right after a code-only deploy; 14 tests 69.5 s on the first run after the first deploy |
+| OData | `curl` with a token to `/data/<set>` | yes: a GET 0.40–0.53 s warm; 54.3 s for the first call after the first deploy |
 | Custom service | `POST /api/services/…` | yes: 0.35 s a call |
 | UI | Playwright with a bearer header | **no: needs an interactive sign-in** (`fno-ude`, "The web client on a UDE needs an interactive sign-in"); keep UI checks on a dev VM |
 
-**The inner loop on a UDE:** build on the VM, deploy code only, then SysTest, OData or a custom service: measured end to end at **2 min 45 s** for one changed test module: build 23 s (warm), package and deploy 132 s, the changed test class 10 s right after the deploy. A change to a table, view, entity, menu item, form or security object needs the full-sync deploy instead: about **25 minutes**.
+**The inner loop on a UDE:** build on the VM, deploy code only, then SysTest, OData or a custom service: about **2 min 45 s** for one changed test module, the sum of three measured steps: build 23 s (warm, copying the change to the VM included), package and deploy 132 s (`ude-deploy.ps1 -Modules <test module>`, Erp mode, over SSH), the changed test class 10 s right after the deploy. A change to a table, view, entity, menu item, form or security object needs the full-sync deploy instead: about **25 minutes**.
 
 A clean BP check is not a build: xppbp reads the last *compiled* metadata and does not diagnose compiler errors. A build is not behaviour: it says nothing about defaults, validation or posting. Most X++ bugs are behaviour bugs.
 

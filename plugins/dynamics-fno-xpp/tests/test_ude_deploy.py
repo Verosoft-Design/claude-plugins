@@ -2,7 +2,10 @@
 
 The script under test is a copy that loads a fake CreateMetadataPackage, runs a fake ModelUtil and
 waits 0 s between busy retries; PackagesLocalDirectory is a temporary folder with a fake
-CreatePackage.psm1 and placeholder tools, and -Pac points at a fake pac. The fakes record their
+CreatePackage.psm1 and placeholder tools, and -Pac points at a fake pac: a Python executable, so pac
+runs as its own process as on Windows (stderr, the time limit, argument quoting). What the stand-ins
+can't show: Windows PowerShell 5.1 itself, taskkill's process-tree kill, and the default
+-PlatformVersion (the file version of a real ModelUtil.exe); those ran on the build VM. The fakes record their
 calls, so the tests check what would have run: the package steps, the platform version written into
 the deployable package, and pac's command lines.
 
@@ -76,26 +79,45 @@ foreach ($m in $modules) {
 exit 0
 '''
 
-FAKE_PAC = RECORD + r'''
-# Stand-in for pac.exe. State: {"busy": <deploys answered ExternalOrchestration first>, "fail": bool}.
-# It writes errors to the output stream: an in-process script's [Console]::Error would bypass 2>&1,
-# where the real pac.exe's stderr is captured.
-$statePath = $env:FNO_TEST_PAC_STATE
-$state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-Add-Call ([pscustomobject]@{ tool = 'pac'; args = @($args) })
-if ($args[0] -eq 'auth') { Write-Output "pac auth $($args[1]): ok"; exit 0 }
-if ($args[0] -eq 'package' -and $args[1] -eq 'deploy') {
-    if ($state.busy -gt 0) {
-        $state.busy = $state.busy - 1
-        $state | ConvertTo-Json | Set-Content -LiteralPath $statePath
-        Write-Output 'Error: Request cannot be accepted on the host environment with state: ExternalOrchestration'
-        exit 1
-    }
-    if ($state.fail) { Write-Output 'Error: Deploy failed: DS/Sidecar operation: dbsync failed with the error code FailedDependency'; exit 1 }
-    Write-Output 'Deploy completed successfully.'
-    exit 0
-}
-Write-Output "unexpected pac call: $args"; exit 9
+FAKE_PAC = r'''#!/usr/bin/env python3
+# Stand-in for pac.exe, run as its own process like the real one, so the script's process runner,
+# stderr capture, time limit and argument quoting are exercised. Errors go to stderr.
+# State: busy (deploys answered ExternalOrchestration first), fail, fail_module, silent_fail
+# (exit 0 with an error and no success line), sleep (seconds before answering a deploy).
+import json, os, sys, time
+args = sys.argv[1:]
+state_path = os.environ['FNO_TEST_PAC_STATE']
+with open(state_path) as f:
+    state = json.load(f)
+with open(os.environ['FNO_TEST_CALLS'], 'a') as f:
+    f.write(json.dumps({'tool': 'pac', 'args': args}) + '\n')
+if args[:1] == ['auth']:
+    print(f'pac auth {args[1]}: ok')
+    sys.exit(0)
+if args[:2] == ['package', 'deploy']:
+    time.sleep(state.get('sleep', 0))
+    if state.get('busy', 0) > 0:
+        state['busy'] -= 1
+        with open(state_path, 'w') as f:
+            json.dump(state, f)
+        if state.get('busy_form') == 'erp':  # as pac answered an erp deploy during another deploy
+            print('Error: Deploy failed: {"errors": [{"code": "EnvironmentStateInvalid", "message": "Environment with id '
+                  "'00000000-0000-0000-0000-000000000000' is not in valid state. Current state: 'ExternalOrchestration'.\"}]}",
+                  file=sys.stderr)
+        else:  # as Package Deployer answered during a sync
+            print('Error: Request cannot be accepted on the host environment with state: ExternalOrchestration', file=sys.stderr)
+        sys.exit(1)
+    package = args[args.index('--package') + 1]
+    if state.get('fail') or (state.get('fail_module') and package.endswith(state['fail_module'] + '.zip')):
+        print('Error: Deploy failed: DS/Sidecar operation: dbsync failed with the error code FailedDependency', file=sys.stderr)
+        sys.exit(1)
+    if state.get('silent_fail'):
+        print('Error: Deploy failed: FailedDependency')
+        sys.exit(0)
+    print('Deploy completed successfully.' if '--package-type' in args else 'Package deployed successfully')
+    sys.exit(0)
+print('unexpected pac call: ' + ' '.join(args))
+sys.exit(9)
 '''
 
 SUBSTITUTIONS = [
@@ -127,12 +149,13 @@ class UdeDeployTests(unittest.TestCase):
         write(self.pld / 'bin' / 'CreatePackage.psm1', FAKE_CREATE_PACKAGE)
         for tool in ('Microsoft.Dynamics.AXCreateDeployablePackageBase.dll', 'ModelUtil.exe', 'BaseMetadataDeployablePackage.zip'):
             write(self.pld / 'bin' / tool, 'placeholder')
-        for module in ('TAG', 'TAGTest'):
+        for module in ('TAG', 'TAGTest', 'TAG_Ext'):
             write(self.pld / module / 'bin' / f'Dynamics.AX.{module}.dll', 'built')
-        self.work = self.root / 'work'
+        self.work = self.root / 'lane 1'  # a space, so pac's command line must be quoted
         self.calls = self.root / 'calls.jsonl'
         self.pac_state = self.root / 'pac-state.json'
-        self.pac = write(self.root / 'tools' / 'pac.ps1', FAKE_PAC)
+        self.pac = write(self.root / 'tools' / 'pac', FAKE_PAC)
+        self.pac.chmod(0o755)
         self.env = os.environ.copy()
         self.env.update({
             'FNO_TEST_CALLS': str(self.calls), 'FNO_TEST_PAC_STATE': str(self.pac_state),
@@ -141,8 +164,8 @@ class UdeDeployTests(unittest.TestCase):
             'POWERSHELL_TELEMETRY_OPTOUT': '1', 'POWERSHELL_UPDATECHECK': 'Off'})
         self.set_pac()
 
-    def set_pac(self, busy=0, fail=False):
-        write(self.pac_state, json.dumps({'busy': busy, 'fail': fail}))
+    def set_pac(self, **state):
+        write(self.pac_state, json.dumps(state))
 
     def run_deploy(self, *extra, modules='TAG,TAGTest', packages=True, environment=True):
         args = ['-Modules', modules, '-WorkDir', str(self.work), '-Pac', str(self.pac), '-Version', '1.0.261211.130']
@@ -153,7 +176,7 @@ class UdeDeployTests(unittest.TestCase):
         if environment:
             args += ['-Environment', ENVIRONMENT]
         r = subprocess.run([PWSH, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(self.script), *args, *extra],
-                           text=True, capture_output=True, cwd=self.root, env=self.env, timeout=120)
+                           text=True, capture_output=True, cwd=self.root, env=self.env, timeout=180)
         return r, r.stdout + r.stderr
 
     def recorded(self, tool=None):
@@ -169,7 +192,9 @@ class UdeDeployTests(unittest.TestCase):
         r, out = self.run_deploy()
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual([c['module'] for c in self.recorded('New-XppRuntimePackage')], ['TAG', 'TAGTest'])
-        self.assertEqual(self.pac_calls('auth create'), [['auth', 'create', '--name', 'ude-deploy', '--managedIdentity', '--environment', ENVIRONMENT]])
+        # The lane's own profile, named after the work folder: the only profile the script deletes.
+        self.assertEqual(self.pac_calls()[:2], [['auth', 'delete', '--name', 'ude-deploy-mi-lane-1'],
+                                                ['auth', 'create', '--name', 'ude-deploy-mi-lane-1', '--managedIdentity', '--environment', ENVIRONMENT]])
         deploys = self.pac_calls('package deploy')
         self.assertEqual(len(deploys), 2)
         for module, call in zip(('TAG', 'TAGTest'), deploys):
@@ -178,6 +203,9 @@ class UdeDeployTests(unittest.TestCase):
                                     '--logFile', str(self.work / f'deploy-{module}.log')])
         self.assertIn('deployed', out)
         self.assertRegex(out, r'deploy TAG: [\d.]+ s')
+        self.assertRegex(out, r'TAG: Dynamics.AX.TAG.dll written \d{4}-\d\d-\d\d ')
+        marker = json.loads((self.work / '.ude-deploy').read_text(encoding='utf-8-sig'))
+        self.assertEqual(marker['modules'], ['TAG', 'TAGTest'])
 
     def test_platform_version_reaches_the_module_definitions(self):
         # Package Deployer failed on an empty Versions.Platform ("Value cannot be null. Parameter name: v1").
@@ -191,7 +219,7 @@ class UdeDeployTests(unittest.TestCase):
             self.assertIn(f'<PlatformVersion>{PLATFORM}</PlatformVersion>', z.read('HotfixInstallationInfo.xml').decode('utf-8'))
         self.assertEqual(self.pac_calls(), [], '-PackageOnly never calls pac')
 
-    def test_unified_mode_deploys_the_template_package_with_no_sync_flags(self):
+    def test_unified_mode_deploys_the_template_package_with_its_full_sync(self):
         r, out = self.run_deploy('-Mode', 'Unified')
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(self.pac_calls('package deploy'), [[
@@ -204,6 +232,12 @@ class UdeDeployTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(len(self.pac_calls('package deploy')), 3)
         self.assertEqual(out.count('busy with another operation'), 2)
+
+    def test_waits_on_the_erp_form_of_busy_too(self):
+        self.set_pac(busy=1, busy_form='erp')
+        r, out = self.run_deploy(modules='TAG')
+        self.assertEqual(r.returncode, 0, out)
+        self.assertEqual(len(self.pac_calls('package deploy')), 2)
 
     def test_gives_up_when_the_environment_stays_busy(self):
         self.set_pac(busy=5)
@@ -220,6 +254,33 @@ class UdeDeployTests(unittest.TestCase):
         self.assertIn('pac package deploy failed', out)
         self.assertEqual(len(self.pac_calls('package deploy')), 1, 'a failure that is not "busy" is not retried')
 
+    def test_exit_0_without_the_success_line_is_a_failure(self):
+        self.set_pac(silent_fail=True)
+        r, out = self.run_deploy(modules='TAG')
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("pac exited 0 without 'Deploy completed successfully'", out)
+        self.assertNotIn('\ndeployed', out)
+
+    def test_a_hung_pac_is_killed_at_the_time_limit(self):
+        self.set_pac(sleep=60)
+        r, out = self.run_deploy('-TimeoutMinutes', '0.05', modules='TAG')
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn('pac timed out after 0.05 minutes and was stopped', out)
+        self.assertIn('msprov_operationhistory', out)
+
+    def test_a_failure_names_the_modules_already_deployed(self):
+        self.set_pac(fail_module='TAGTest')
+        r, out = self.run_deploy()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn('deployed before this failure: TAG; not deployed: TAGTest', out)
+
+    def test_a_module_zip_is_matched_by_its_whole_name(self):
+        # TAG must not also pick up TAG_Ext's zip.
+        r, out = self.run_deploy(modules='TAG,TAG_Ext')
+        self.assertEqual(r.returncode, 0, out)
+        packages = [c[c.index('--package') + 1] for c in self.pac_calls('package deploy')]
+        self.assertEqual(packages, [str(self.work / 'erp' / 'TAG.zip'), str(self.work / 'erp' / 'TAG_Ext.zip')])
+
     def test_profile_auth_selects_the_profile_and_creates_none(self):
         r, out = self.run_deploy('-Auth', 'Profile', '-ProfileName', 'lane1', modules='TAG')
         self.assertEqual(r.returncode, 0, out)
@@ -233,6 +294,20 @@ class UdeDeployTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(len(self.recorded('ModelUtil')), 1, 'nothing packaged again')
         self.assertEqual(len(self.pac_calls('package deploy')), 2)
+
+    def test_deploy_only_checks_the_packaged_modules(self):
+        r, out = self.run_deploy('-PackageOnly', environment=False)
+        self.assertEqual(r.returncode, 0, out)
+        r, out = self.run_deploy('-DeployOnly', '-Mode', 'Unified', packages=False, modules='TAG')
+        self.assertEqual(r.returncode, 2, out)
+        self.assertIn('-Mode Unified deploys the whole package, which holds TAG,TAGTest', out)
+        r, out = self.run_deploy('-DeployOnly', packages=False, modules='TAG_Ext')
+        self.assertEqual(r.returncode, 2, out)
+        self.assertIn('packaged TAG,TAGTest, not TAG_Ext', out)
+        self.assertEqual(self.pac_calls(), [])
+        r, out = self.run_deploy('-DeployOnly', packages=False, modules='TAGTest')  # Erp: any packaged module
+        self.assertEqual(r.returncode, 0, out)
+        self.assertEqual(len(self.pac_calls('package deploy')), 1)
 
     def test_deploy_only_without_a_package_is_refused(self):
         r, out = self.run_deploy('-DeployOnly', packages=False)
@@ -267,11 +342,24 @@ class UdeDeployTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1, out)
         self.assertIn('convertToUnifiedPackage failed (exit 3)', out)
         self.assertEqual(self.pac_calls(), [])
+        del self.env['FNO_TEST_MODELUTIL_FAIL']
+        r, out = self.run_deploy()  # the half-made folder carries the marker, so the next run may empty it
+        self.assertEqual(r.returncode, 0, out)
+
+    def test_profile_names_protect_other_profiles(self):
+        r, out = self.run_deploy('-ProfileName', 'my-service-principal', modules='TAG')
+        self.assertEqual(r.returncode, 2, out)
+        self.assertIn('must start with ude-deploy-mi-', out)
+        r, out = self.run_deploy('-Auth', 'Profile', modules='TAG')
+        self.assertEqual(r.returncode, 2, out)
+        self.assertIn('-Auth Profile needs -ProfileName', out)
+        self.assertEqual(self.pac_calls(), [])
 
     def test_bad_arguments_exit_2(self):
         for extra, message in ((('-Environment', 'not a url'), 'https URL or an environment ID'),
                                (('-PackageOnly', '-DeployOnly'), 'exclude each other'),
-                               (('-PlatformVersion', '7.0'), "isn't four numbers")):
+                               (('-PlatformVersion', '7.0'), "isn't four numbers"),
+                               (('-TimeoutMinutes', '0'), 'must be more than 0')):
             with self.subTest(extra=extra):
                 r, out = self.run_deploy(*extra, environment='-Environment' not in extra)
                 self.assertEqual(r.returncode, 2, out)

@@ -4,6 +4,7 @@ The stand-in keeps users, role assignments and Entra application records in memo
 F&O did on 10.0.46 and on a UDE: a new user gets the System user role, an unknown role is absent
 from SecurityRoles, and the app's calls only answer with the app token.
 """
+import base64
 import contextlib
 import http.server
 import io
@@ -22,7 +23,10 @@ sa = load('fno_service_account', 'fno-service-account.py')
 
 CLIENT_ID = '11111111-2222-3333-4444-555555555555'
 SECRET = 'not-a-real-secret-value'
-ROLES = {'SYSTEMUSER': 'System user', 'CONTOSOINTEGRATION': 'Contoso integration', 'SYSTEMADMINISTRATOR': 'System administrator'}
+ROLES = {'SYSTEMUSER': 'System user', 'CONTOSOINTEGRATION': 'Contoso integration', '-SYSADMIN-': 'System administrator'}
+ADMIN_UPN = 'admin@contoso.example'
+# The az CLI user's token: the script reads only the upn claim from its payload.
+ADMIN_TOKEN = 'e30.' + base64.urlsafe_b64encode(json.dumps({'upn': ADMIN_UPN.upper()}).encode()).decode().rstrip('=') + '.sig'
 
 
 class FakeFno(http.server.BaseHTTPRequestHandler):
@@ -59,7 +63,7 @@ class FakeFno(http.server.BaseHTTPRequestHandler):
             if form.get('client_secret') != [SECRET]:
                 return self.reply(401, {'error': 'invalid_client'})
             return self.reply(200, {'access_token': 'app-token', 'token_type': 'Bearer'})
-        if self.headers.get('Authorization') != 'Bearer admin-token':
+        if self.headers.get('Authorization') != 'Bearer ' + ADMIN_TOKEN:
             return self.reply(401)
         b = json.loads(raw)
         if url.path == '/data/SystemUsers':
@@ -81,7 +85,7 @@ class FakeFno(http.server.BaseHTTPRequestHandler):
         s = self.state
         s['calls'].append(('DELETE', urllib.parse.unquote(self.path)))
         m = re.match(r"/data/SecurityUserRoleAssociations\(UserId='([^']+)',SecurityRoleIdentifier='([^']+)'\)", urllib.parse.unquote(self.path))
-        if not m or self.headers.get('Authorization') != 'Bearer admin-token':
+        if not m or self.headers.get('Authorization') != 'Bearer ' + ADMIN_TOKEN:
             return self.reply(404)
         s['assoc'].discard((m.group(1), m.group(2)))
         self.reply(204)
@@ -97,7 +101,7 @@ class FakeFno(http.server.BaseHTTPRequestHandler):
             if s.get('app_forbidden'):
                 return self.reply(403, {'error': {'message': 'User is not authorized to read view ContosoReasonCodeEntity'}})
             return self.reply(200, {'value': [{'code': 'A'}]})
-        if auth != 'Bearer admin-token':
+        if auth != 'Bearer ' + ADMIN_TOKEN:
             return self.reply(401)
         if url.path == '/data/SecurityRoles':
             rid = self.filter_value(url.query, 'SecurityRoleIdentifier')
@@ -106,7 +110,8 @@ class FakeFno(http.server.BaseHTTPRequestHandler):
         if url.path == '/data/SystemUsers':
             uid = self.filter_value(url.query, 'UserID')
             u = s['users'].get(uid)
-            return self.reply(200, {'value': [{'UserID': uid, 'UserName': u['UserName'], 'Enabled': True, 'Company': u['Company']}] if u else []})
+            return self.reply(200, {'value': [{'UserID': uid, 'UserName': u['UserName'], 'Alias': u['Alias'], 'Enabled': True,
+                                               'Company': u['Company']}] if u else []})
         if url.path == '/data/SecurityUserRoleAssociations':
             uid = self.filter_value(url.query, 'UserId')
             return self.reply(200, {'value': [{'SecurityRoleIdentifier': r} for (u, r) in sorted(s['assoc']) if u == uid]})
@@ -129,7 +134,7 @@ class ServiceAccountTest(unittest.TestCase):
         self.creds = Path(self.tmp.name) / 'app.json'
         self.creds.write_text(json.dumps({'clientId': CLIENT_ID, 'clientSecret': SECRET, 'tenantId': 'tenant-x',
                                           'displayName': 'Contoso app (dev)'}))
-        self.patches = [patch.object(sa, 'az_token', lambda resource: 'admin-token'),
+        self.patches = [patch.object(sa, 'az_token', lambda resource: ADMIN_TOKEN),
                         patch.object(sa, 'LOGIN_BASE', self.base)]
         for p in self.patches:
             p.start()
@@ -141,10 +146,17 @@ class ServiceAccountTest(unittest.TestCase):
         self.server.server_close()
         self.tmp.cleanup()
 
-    def run_script(self, *extra, role='CONTOSOINTEGRATION'):
+    def seed_user(self, uid, *roles, alias=None):
+        self.state['users'][uid] = {'UserID': uid, 'UserName': uid, 'Alias': alias or f'{uid}@contoso.example', 'Company': 'dat'}
+        self.state['assoc'] |= {(uid, r) for r in roles}
+
+    def changes(self):
+        return [c for c in self.state['calls'] if c[0] != 'GET']
+
+    def run_script(self, *extra, role='CONTOSOINTEGRATION', user='ContosoSvc', url=None):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = sa.main(['--url', self.base, '--credentials', str(self.creds), '--user', 'ContosoSvc',
+            code = sa.main(['--url', url or self.base, '--credentials', str(self.creds), '--user', user,
                             '--user-name', 'Contoso service account', '--company', 'dat', '--role', role, *extra])
         text = out.getvalue()
         self.assertNotIn(SECRET, text)
@@ -183,6 +195,55 @@ class ServiceAccountTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn('already mapped to the F&O user Admin', out)
         self.assertNotIn('ContosoSvc', self.state['users'])
+
+    def test_existing_user_not_mapped_to_the_app_is_left_alone(self):
+        # A mistyped --user must not strip someone's roles or hand their account to the app.
+        self.seed_user('ContosoSvc', 'SYSTEMUSER', 'CONTOSOINTEGRATION')
+        code, out = self.run_script()
+        self.assertEqual(code, 2, out)
+        self.assertIn("already exists (holding CONTOSOINTEGRATION, SYSTEMUSER) and isn't mapped to this app", out)
+        self.assertIn('--replace-roles', out)
+        self.assertEqual(self.changes(), [])
+        self.assertEqual(self.state['clients'], {})
+
+    def test_replace_roles_takes_over_an_existing_user(self):
+        self.seed_user('ContosoSvc', 'SYSTEMUSER')
+        code, out = self.run_script('--replace-roles')
+        self.assertEqual(code, 0, out)
+        self.assertEqual({r for (u, r) in self.state['assoc'] if u == 'ContosoSvc'}, {'CONTOSOINTEGRATION'})
+        self.assertEqual(self.state['clients'][CLIENT_ID]['UserId'], 'ContosoSvc')
+
+    def test_a_system_administrator_is_never_taken_over(self):
+        self.seed_user('Admin2', '-SYSADMIN-')
+        code, out = self.run_script('--replace-roles', user='Admin2')
+        self.assertEqual(code, 2, out)
+        self.assertIn('holds System administrator', out)
+        self.assertEqual(self.changes(), [])
+        self.assertIn(('Admin2', '-SYSADMIN-'), self.state['assoc'])
+
+    def test_the_callers_own_user_is_never_taken_over(self):
+        self.seed_user('Me', 'SYSTEMUSER', alias=ADMIN_UPN)
+        code, out = self.run_script('--replace-roles', user='Me')
+        self.assertEqual(code, 2, out)
+        self.assertIn('your own F&O user', out)
+        self.assertEqual(self.changes(), [])
+
+    def test_system_administrator_is_never_granted(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):  # argparse needs --role=<value> for a value that starts with '-'
+            code = sa.main(['--url', self.base, '--credentials', str(self.creds), '--user', 'ContosoSvc', '--role=-SYSADMIN-'])
+        out = out.getvalue()
+        self.assertEqual(code, 2, out)
+        self.assertIn('never holds System administrator', out)
+        self.assertEqual(self.changes(), [])
+
+    def test_url_host_must_be_https_or_exactly_loopback(self):
+        for url in ('http://127.0.0.1.example.invalid', 'http://fno.example.invalid', 'ftp://127.0.0.1'):
+            with self.subTest(url=url), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as e:
+                    sa.main(['--url', url, '--credentials', str(self.creds), '--user', 'x', '--role', 'CONTOSOINTEGRATION'])
+                self.assertEqual(e.exception.code, 2)
+        self.assertEqual(self.state['calls'], [])
 
     def test_check_calls_as_the_app(self):
         code, out = self.run_script('--check', '/data/ContosoReasonCodes?$top=1')

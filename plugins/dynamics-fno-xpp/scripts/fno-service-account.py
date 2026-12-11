@@ -12,19 +12,27 @@ for the app and calls one path, which proves the mapping and the role.
         --user ContosoSvc --user-name "Contoso integration service account" \
         --role CONTOSOINTEGRATION --company <dataAreaId> --check '/data/<set>?$top=1'
 
-The app's JSON file (mode 600) holds clientId, and for --check also tenantId and clientSecret.
+The app's JSON file holds clientId, and for --check also tenantId and clientSecret: keep it outside
+any repository, never committed, readable by you only (mode 600). The script doesn't check its mode.
 Nothing from it is printed; the app is named by --app-name or the file's displayName. Tokens stay
 in memory. The F&O URL may come from FNO_URL instead of --url.
 
-It can be run again: an existing user keeps its name and settings, and its roles become exactly
---role (F&O gives a new user the System user role, which goes). A role assigned without legal
-entities covers every company; one scoped to some companies empties cross-company reads
-(measured on 10.0.46). An app already mapped to another user stops the run.
+It can be run again: once the app is mapped to the user, a rerun keeps the user's name and settings
+and makes its roles exactly --role (F&O gives a new user the System user role, which goes). A role
+assigned without legal entities covers every company; one scoped to some companies empties
+cross-company reads (measured on 10.0.46).
+
+It never takes over someone's account by accident. It stops, changing nothing, when:
+- the app is already mapped to another user;
+- --user exists and isn't mapped to this app, unless --replace-roles says to take it over;
+- --user holds System administrator (-SYSADMIN-), or is the az CLI user's own F&O user (its Alias is
+  the token's UPN), even with --replace-roles.
 
 Exit codes: 0 done (and --check answered 2xx); 1 an F&O call failed, or --check didn't answer 2xx;
-2 bad input, a role that doesn't exist, or the app mapped to another user.
+2 bad input, a role that doesn't exist, or one of the stops above.
 """
 import argparse
+import base64
 import json
 import os
 import subprocess
@@ -36,6 +44,7 @@ import urllib.request
 
 LOGIN_BASE = 'https://login.microsoftonline.com'
 NETWORK_DOMAIN = 'https://sts.windows.net/'
+SYSADMIN = '-SYSADMIN-'  # the System administrator role's identifier (SecurityRoles, measured on a UDE)
 
 
 class CallFailed(Exception):
@@ -68,6 +77,17 @@ def app_token(creds, resource):
         except ValueError:
             code = ''
         raise CallFailed(f'the app token request was refused: HTTP {e.code} {code}'.rstrip())
+
+
+def token_upn(token):
+    """The signed-in user's UPN, lower case, from the token's payload. Not verified here: F&O verifies the token."""
+    try:
+        part = token.split('.')[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + '=' * (-len(part) % 4)))
+    except (IndexError, ValueError):
+        return None
+    upn = claims.get('upn') or claims.get('unique_name')
+    return upn.lower() if isinstance(upn, str) else None
 
 
 def quote_path(path):
@@ -109,8 +129,10 @@ def lit(value):
     return "'" + value.replace("'", "''") + "'"
 
 
-def ensure_account(fno, args, client_id, app_name):
+def ensure_account(fno, args, client_id, app_name, caller_upn=None):
     roles = [r.upper() for r in args.role]
+    if SYSADMIN in roles:
+        raise SystemExit('a service account never holds System administrator: name the integration role instead')
     found = {}
     for role in roles:
         hit = fno.rows(f"/data/SecurityRoles?$filter=SecurityRoleIdentifier eq {lit(role)}&$select=SecurityRoleIdentifier,SecurityRoleName")
@@ -122,10 +144,21 @@ def ensure_account(fno, args, client_id, app_name):
     if mapped and mapped[0]['UserId'].lower() != args.user.lower():
         raise SystemExit(f"the app is already mapped to the F&O user {mapped[0]['UserId']}, not {args.user}: change that by hand")
 
-    user = fno.rows(f"/data/SystemUsers?$filter=UserID eq {lit(args.user)}&$select=UserID,UserName,Enabled,Company")
+    assoc = '/data/SecurityUserRoleAssociations'
+    user = fno.rows(f"/data/SystemUsers?$filter=UserID eq {lit(args.user)}&$select=UserID,UserName,Alias,Enabled,Company")
     if user:
+        held = {r['SecurityRoleIdentifier'].upper() for r in fno.rows(f"{assoc}?$filter=UserId eq {lit(args.user)}&$select=SecurityRoleIdentifier")}
+        if SYSADMIN in held:
+            raise SystemExit(f'{args.user} holds System administrator, which a service account never does: pick another --user')
+        if caller_upn and (user[0].get('Alias') or '').lower() == caller_upn:
+            raise SystemExit(f'{args.user} is your own F&O user (the az CLI sign-in): pick another --user')
+        if not mapped and not args.replace_roles:
+            raise SystemExit(f"{args.user} already exists (holding {', '.join(sorted(held)) or 'no role'}) and isn't mapped to this app: "
+                             f"pass --replace-roles to take it over, its roles becoming exactly {', '.join(roles)}")
         print(f"user {args.user}: exists ({user[0]['UserName']}, company {user[0]['Company']}, enabled {user[0]['Enabled']})")
     else:
+        if caller_upn and (args.alias or args.user).lower() == caller_upn:
+            raise SystemExit(f'the alias {args.alias or args.user} is your own sign-in (the az CLI user): pick another --alias')
         fno.call('POST', '/data/SystemUsers', {
             'UserID': args.user, 'UserName': args.user_name or args.user, 'Alias': args.alias or args.user,
             'NetworkDomain': NETWORK_DOMAIN, 'AccountType': 'ClaimsUser', 'Company': args.company, 'Enabled': True,
@@ -133,7 +166,6 @@ def ensure_account(fno, args, client_id, app_name):
             'UserInfo_language': args.language, 'Helplanguage': args.language})
         print(f'user {args.user}: created in company {args.company}')
 
-    assoc = '/data/SecurityUserRoleAssociations'
     have = {r['SecurityRoleIdentifier'].upper() for r in fno.rows(f"{assoc}?$filter=UserId eq {lit(args.user)}&$select=SecurityRoleIdentifier")}
     for role in roles:
         if role not in have:
@@ -180,8 +212,11 @@ def main(argv=None):
     p.add_argument('--role', action='append', required=True, help='a role identifier it holds (repeat); every other role goes')
     p.add_argument('--app-name', help='name on the Entra application record (default: displayName from the file)')
     p.add_argument('--check', help='an F&O path to GET as the app afterwards, e.g. /data/<set>?$top=1')
+    p.add_argument('--replace-roles', action='store_true',
+                   help="take over an existing --user that isn't mapped to this app: its roles become exactly --role")
     args = p.parse_args(argv)
-    if not args.url or not args.url.startswith('https://') and not args.url.startswith('http://127.0.0.1'):
+    parsed = urllib.parse.urlsplit(args.url or '')
+    if not (parsed.scheme == 'https' and parsed.hostname) and not (parsed.scheme == 'http' and parsed.hostname == '127.0.0.1'):
         p.error('--url (or FNO_URL) must be the https F&O URL')
     url = args.url.rstrip('/')
     with open(os.path.expanduser(args.credentials)) as f:
@@ -191,7 +226,8 @@ def main(argv=None):
         p.error('the credentials file has no clientId')
     app_name = args.app_name or creds.get('displayName') or args.user
     try:
-        ensure_account(Fno(url, az_token(url)), args, client_id, app_name)
+        admin_token = az_token(url)
+        ensure_account(Fno(url, admin_token), args, client_id, app_name, token_upn(admin_token))
         if args.check and not check(url, creds, args.check):
             return 1
     except CallFailed as e:
