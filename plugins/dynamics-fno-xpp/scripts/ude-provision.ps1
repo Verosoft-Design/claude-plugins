@@ -49,17 +49,19 @@ Microsoft's notes this script follows:
   - pac admin create appends a number to a domain that's already in use; the script checks
     domains before creating and after.
   - pac admin create waits 60 minutes by default and New-AdminPowerAppEnvironment a week;
-    provisioning can take longer than an hour, so the script passes -WaitMinutes (default
-    180) as --max-async-wait-time or -TimeoutInMinutes. The module reports a failed or
+    the first real create took almost 3 hours, so the script passes -WaitMinutes (default
+    300) as --max-async-wait-time or -TimeoutInMinutes. The module reports a failed or
     timed-out create as a returned object (Code 408 on a timeout), not an error; the script
     checks it.
   - --enable-dev-tools, --enable-demo-data and --enable-test-modules are preview flags.
 
-Status: the -Tool Api checks ran against a real tenant on 2026-12-10 and stopped at the
-capacity check (no Operations database capacity), so no create has run yet with any tool
-("verified: pending" for provisioning). The response shapes the -Tool Api code reads
-(environments, sandbox templates, locations, currencies, tenant capacity) are the ones that
-tenant returned. The JSON that pac returns isn't documented field by field, so the script finds
+Status: on 2026-12-10, -Tool Api created one UDE in a real tenant from PowerShell 7 on Linux:
+Microsoft accepted the create, and the environment was Succeeded with finance and operations
+apps 2 hours 58 minutes later, with the domain it asked for. The tenant's finance and
+operations capacity rows read 0 entitled, so the script's own capacity check needed
+-AvailableOperationsDbGB to let Microsoft decide. pac and -Tool PowerShell haven't created one
+yet. The response shapes the -Tool Api code reads (environments, sandbox templates, locations,
+currencies, tenant capacity, the create) are the ones that tenant returned. The JSON that pac returns isn't documented field by field, so the script finds
 environments by display name across whatever fields pac returns, and reads the type and URL
 from the usual field names.
 
@@ -138,7 +140,8 @@ environment in the admin center.
 
 .PARAMETER WaitMinutes
 How long each create may take: pac's --max-async-wait-time (its own default is 60) or the
-module's -TimeoutInMinutes (its own default is a week). Default 180.
+module's -TimeoutInMinutes (its own default is a week). Default 300: the first real create
+(-Tool Api, 2026-12-10) took 2 hours 58 minutes.
 
 .PARAMETER LanesFile
 Where to record lane -> environment. Default: %LOCALAPPDATA%\fno-ude\ude-lanes.json. Entries for
@@ -177,7 +180,7 @@ param(
     [switch]$DemoData,
     [switch]$TestModules,
     [string[]]$ReuseExisting = @(),
-    [ValidateRange(60, 720)][int]$WaitMinutes = 180,
+    [ValidateRange(60, 720)][int]$WaitMinutes = 300,
     [string]$LanesFile = '',
     [switch]$Apply
 )
@@ -295,6 +298,7 @@ function ConvertFrom-ApiEnvironment($Raw) {
         EnvironmentId     = "$($Raw.name)"
         DisplayName       = "$($p.displayName)"
         EnvironmentUrl    = "$($p.linkedEnvironmentMetadata.instanceUrl)"
+        FnoUrl            = "$($p.finOpsMetadata.url)"
         Type              = "$($p.environmentSku)"
         ProvisioningState = "$($p.provisioningState)"
         HasFno            = [bool]$p.finOpsMetadata
@@ -610,7 +614,7 @@ $failed = $false
 foreach ($lane in $toCreate) {
     $name = $names[$lane]
     Write-Host ""
-    Write-Host "Creating $name (this can take an hour or more; waiting up to $WaitMinutes minutes)..."
+    Write-Host "Creating $name (this can take 3 hours; waiting up to $WaitMinutes minutes)..."
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     # Template parameters for -Tool PowerShell and -Tool Api (Learn's ERP-template tutorial).
     $parameters = 'DevToolsEnabled=true|DemoDataEnabled=' + $(if ($DemoData) { 'true' } else { 'false' })
@@ -720,7 +724,9 @@ foreach ($lane in $Lanes) {
     $found = $all | Where-Object { Test-HasName $_ $name } | Select-Object -First 1
     $id = Get-EnvId $found
     $url = Get-EnvUrl $found
-    $entry = [ordered]@{ environment = $name; environmentId = $id; url = $url; developer = $null; status = 'ready' }
+    # url is the Dataverse URL (pac auth, Visual Studio); fnoUrl is the finance and operations
+    # URL (OData, custom services, the web client), known only with -Tool Api (finOpsMetadata).
+    $entry = [ordered]@{ environment = $name; environmentId = $id; url = $url; fnoUrl = (Get-Prop $found @('FnoUrl')); developer = $null; status = 'ready' }
     if ($rereadError) {
         $entry.status = "unknown: the environments couldn't be re-read ($rereadError). Check $name in the admin center, then rerun the dry run."
     } elseif (-not $found) {

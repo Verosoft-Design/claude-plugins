@@ -52,6 +52,7 @@ Field names: conceptual, no prefixes, no underscores, no abbreviations; foreign-
   - a POST takes the company from `dataAreaId` in the body; without it, the row lands in the caller's default company, silently.
 
   **Always send the company:** `cross-company=true` on every URL plus `$filter=dataAreaId eq '…'` on reads, and `dataAreaId` in every POST body. The caller's default company isn't necessarily the one you expect (a user's default can be `DAT`).
+- **A role scoped to some legal entities empties cross-company reads** (measured on 10.0.46, 2026-12-10, as a non-admin integration user whose only role was assigned to `usmf`): every `cross-company=true` collection read returned no rows, also with `$filter=dataAreaId eq 'usmf'`. A GET by key and a bound action with `cross-company=true` in `usmf` still worked, and so did reads without `cross-company` (the user's default company). Outside the scope, a POST was 403 and PATCH and DELETE were 400. So an integration that always sends the company needs its role **for every company** it serves; keep per-user company isolation in the client (`xpp-security` section 3).
 
 ## 4. Fields that aren't columns
 
@@ -103,15 +104,19 @@ Section 9 has what OData actually did on 10.0.46, including the parts that answe
 
 ## 9. Measured on 10.0.46 (not Learn)
 
-Measured on 2026-12-10 on a 10.0.46 dev VM (platform 7.0.7778.29) against a custom company entity keyed on a GUID, about 100 calls at 70–110 ms each. Learn doesn't describe most of this; where it does, it agrees. `fno-contract-tests` has the adapter rule for each.
+Measured on 2026-12-10 on a 10.0.46 dev VM (platform 7.0.7778.29) against a custom company entity keyed on a GUID, about 100 calls at 70–110 ms each, then re-measured the same day for paging (also over 44,147 rows of a standard entity), `/$count` and a non-admin integration user. Learn doesn't describe most of this; where it does, it agrees. `fno-contract-tests` has the adapter rule for each.
 
-- **Keys and company:** the key is `(dataAreaId, id)`; other companies need `cross-company=true` (sections 2 and 3).
+- **Keys and company:** the key is `(dataAreaId, id)`; other companies need `cross-company=true`, and a role scoped to some companies empties `cross-company=true` collection reads (sections 2 and 3).
 - **Answers 200, does nothing.** These are the dangerous ones:
   - `$apply=groupby(…)` is ignored: the response is the plain rows.
-  - A client-built `$skiptoken` is ignored: the response is page 1 again, so a cursor loops. Server paging (`Prefer: odata.maxpagesize=<n>`) returns an `@odata.nextLink`, but **following it lost a row**: with pages of 2 over 5 rows, F&O wrote `$skip=2&$top=2` into the link, the second page came back without a link, and row 5 never came. Don't follow `nextLink` until it's re-measured: page with a stable `$orderby` plus `$top` and `$skip`, until a page comes back short. GUIDs can't be compared (`id gt <guid>` is 400), so there's no keyset paging on `id`.
+  - A client-built `$skiptoken` is ignored: the response is page 1 again, so a cursor loops. GUIDs can't be compared (`id gt <guid>` is 400), so there's no keyset paging on `id`.
+  - With `Prefer: odata.maxpagesize=<n>`, following `@odata.nextLink` **without sending `Prefer` again loses rows**: F&O writes `$skip=<n>&$top=<n>` into the link, and the page fetched without `Prefer` comes back with no further link (4 of 7 rows, no error).
   - In a multipart `$batch`, writes **outside a changeset** answer 204 and write nothing.
+- **Paging:** following `nextLink` is safe with no `Prefer` (server-driven pages of 10,000: 44,147 rows in 5 pages, `nextLink` with `$skip=10000&$top=10000`, total equal to `@odata.count`, no key twice), or with `Prefer` sent again on every page (7 of 7). The conservative option is explicit paging: a stable `$orderby` (a natural key, then the key) plus `$top` and `$skip`, until a page comes back short.
 - **Batch:** no JSON `$batch` (400 "The batch request must have 'multipart/mixed' as the media type"). A changeset is **all or nothing**: when its second request fails, the first is rolled back and the changeset answers one 500 with the error. Content-ID references (`PATCH $1`) are 400 "Invalid URI".
-- **Filters:** `contains`, `startswith`, `endswith`, `tolower`, `in` and the `/$count` path segment are all 400. `eq` with `*` wildcards works and is case-insensitive (`'*abc*'`, `'abc*'`, `'*abc'`); a literal `*` can't be searched. `$count=true` works (`?$count=true&$top=0` for a count). `$schemaversion` and `Data-Access-Intent` are accepted and ignored. Plain `$expand` works; nested options (`$expand=X($select=…)`) are 400.
+- **Filters:** `contains`, `startswith`, `endswith`, `tolower` and `in` are all 400. `eq` with `*` wildcards works and is case-insensitive (`'*abc*'`, `'abc*'`, `'*abc'`); a literal `*` can't be searched.
+- **Counts:** `/$count` works: 200 with a bare number (the body starts with a UTF-8 byte-order mark), also with a wildcard `$filter` and with `Accept: text/plain`. `$count=true` works too (`?$count=true&$top=0` for a count). The 400 first measured on `/$count` came from a `startswith` in its filter.
+- **Other options:** `$schemaversion` and `Data-Access-Intent` are accepted and ignored. Plain `$expand` works; nested options (`$expand=X($select=…)`) are 400.
 - **PUT fails on any entity with a read-only field:** 403 "update not allowed for field '<field>'", whatever body you send. Audit fields and a GUID with `AllowEdit = No` make every entity like that: update with PATCH.
 - **PATCH answers 204 with no body**, also with `Prefer: return=representation`. Re-read the row when the caller needs it. A stale `If-Match` ETag is 412; PATCH and DELETE without `If-Match` also work.
 - **Strings longer than the field are cut silently** (201, value truncated). The value is cut when it's assigned, so X++ validation never sees the overflow: check lengths in the client or adapter before the write, or give the field more room than the contract allows and check the length in X++.

@@ -11,7 +11,7 @@ application-area: [all]
 
 ## Description
 
-TAG tables reference other records by RecId. A field typed with the generic `RefRecId` shows a bare number on forms with no lookup. TAG's convention, from its January 2026 rules, is one RecId EDT per referenced table: `TAG<Table>RecId`, extending `RefRecId`, with `ReferenceTable` set to the table and `FormHelp` to its list form. Every referenced TAG table also carries an `AutoLookup` field group with its code and description. For standard tables, use the standard EDTs, such as `EntAssetObjectRecID` and `EntAssetWorkerRecId`.
+TAG tables reference other records by RecId. A field typed with the generic `RefRecId` shows a bare number on forms with no lookup. TAG's convention, from its January 2026 rules, is one RecId EDT per referenced table: `TAG<Table>RecId`, extending `RefRecId`, with `ReferenceTable` set to the table and `FormHelp` to its list form. Every referenced TAG table also carries an `AutoLookup` field group with its code and description. For standard tables, use the standard EDTs, such as `DirPartyRecId` (parties) and `HcmWorkerRecId` (workers); confirm the name with the d365fo MCP (`search`) before using one.
 
 ## Best Practice
 

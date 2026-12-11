@@ -15,7 +15,7 @@ Full rules and XML: `${CLAUDE_PLUGIN_ROOT}/reference/xpp-tables.md`; templates i
 
 - **Look up the standard table first:** `get_object_info` (`objectType: "table"`) for fields, indexes and relations. `extension_info` (mode `table-merge`) shows what other models already add to it, e.g. TAG's six fields on `EntAssetObjectTable`.
 - **Delete actions, once:** a `DeleteAction` on the parent with both `<Name>` and `<Table>` (lint XPP011), and no `OnDelete` on the child's relation. Never both.
-- **Foreign keys use a specific RecId EDT** (`TAG<Table>RecId`, `Extends` `RefRecId`, `ReferenceTable`, `FormHelp`), not bare `RefRecId`; otherwise the form shows a number with no lookup. The referenced table needs an `AutoLookup` field group (code plus description). Standard ones exist: `EntAssetObjectRecID`, `EntAssetWorkerRecId`, `EntAssetFunctionalLocationRecID`, `EntAssetWorkOrderLineRecID` (confirm with `search`).
+- **Foreign keys use a specific RecId EDT** (`TAG<Table>RecId`, `Extends` `RefRecId`, `ReferenceTable`, `FormHelp`), not bare `RefRecId`; otherwise the form shows a number with no lookup. The referenced table needs an `AutoLookup` field group (code plus description). Standard tables have their own, such as `DirPartyRecId` (parties) and `HcmWorkerRecId` (workers) (confirm with `search`).
 - **Optional modules:** an EDT or table is usable only when its package is in the Descriptor's `ModuleReferences`. Fall back to `RefRecId` only for modules that aren't referenced.
 - **Indexes:** `PrimaryIndex` must be unique (lint XPP011); an alternate key makes an index unique, and `ReplacementKey` should point at it.
 - **EDTs:** root `<AxEdt xmlns="" i:type="AxEdtString|AxEdtInt64|AxEdtEnum|...">` (lint XPP005).
