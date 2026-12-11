@@ -10,11 +10,14 @@ Corrections from a second measurement on the same 10.0.46 dev VM (paging over a 
 - **`/$count` works** (`fno-contract-tests`, `xpp-data-entities`): 200 with a bare number (after a UTF-8 byte-order mark), also with a wildcard filter. The 400 in 0.2.0 came from a `startswith` in the filter.
 - **`SysEntryPointAttribute` removed** (`xpp-custom-services`, `xpp-security`): `xppc` on 10.0.46 reports it obsolete. The privilege's Invoke grant on the service operation authorizes the call, measured as a non-admin user, with no table grants. `xpp-custom-services` also says to check the caller's role in a company before `changecompany`.
 - **RecId foreign-key examples** in the data-modeling house rule and `xpp-conventions-tables` name `DirPartyRecId` and `HcmWorkerRecId` instead of Asset Management EDTs.
+- **`ude-provision.ps1` waits 300 minutes by default** (was 180). The first real create took 2 hours 58 minutes, one minute inside the old default.
+- **The lanes file records the finance and operations URL** as `fnoUrl` (`-Tool Api`, from `finOpsMetadata`). `url` is the Dataverse URL (`crm.dynamics.com`), which `pac auth` takes but OData, custom services and the web client don't. `fno-ude` says which one each lane step uses.
 
 ### Added
 
 - **A role scoped to some legal entities empties cross-company reads** (`xpp-security`, `xpp-data-entities`, `fno-contract-tests`): every `cross-company=true` collection read returned no rows, even for a company in scope; GET by key, bound actions and reads without `cross-company` still worked. An integration's role must cover every company it serves. A scope also applies only after a batch job runs, and removing it queues nothing.
 - `xpp-security` section 6: what ran as a non-admin integration user (OData, a bound action, a custom service; a standard entity outside the role is 403).
+- **First real UDE create** (`fno-ude`, 2026-12-10): `-Tool Api` from PowerShell 7 on Linux created a `D365_FinOps_Finance` UDE. Microsoft accepted it at once, and it was `Succeeded` with finance and operations apps after 2 hours 58 minutes, with the domain it asked for. Its OData and custom services answered. The tenant's finance and operations capacity rows read 0 entitled with nothing in use, and Microsoft still accepted the create; the script's own check needed `-AvailableOperationsDbGB` to let Microsoft decide. Provisioning with pac and `-Tool PowerShell` stays pending. Deleted sandboxes show under the admin API's `deletedEnvironments`, recoverable for 7 days per Learn.
 
 ## 0.2.0 — 2026-12-10
 

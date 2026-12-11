@@ -242,8 +242,16 @@ class UdeProvisionTests(unittest.TestCase):
         self.assertIn('DevToolsEnabled=true|DemoDataEnabled=false', json.dumps(call['TemplateMetadata']))
         entry = self.lane_entry()
         self.assertEqual(entry['url'], f'https://{self.NAME}.crm.example.invalid/')
+        self.assertIsNone(entry['fnoUrl'], 'the module has no finOpsMetadata, so no finance and operations URL')
         self.assertTrue(entry['environmentId'])
         self.assertEqual(entry['status'], 'ready')
+
+    def test_waits_300_minutes_by_default(self):
+        # The first real create (2026-12-10) took 2 h 58 min: 180 left one minute to spare.
+        r, out = self.run_ps('-Currency', 'CAD', '-Apply')
+        self.assertEqual(r.returncode, 0, out)
+        (call,) = self.recorded_calls()
+        self.assertEqual(call['TimeoutInMinutes'], 300)
 
     def test_error_object_from_create_is_a_failure(self):
         self.set_state(create='error')
@@ -510,6 +518,8 @@ class UdeProvisionApiTests(unittest.TestCase):
         self.assertIn('create returned after', out)
         entry = json.loads(self.lanes.read_text(encoding='utf-8-sig'))[self.LANE]
         self.assertEqual((entry['status'], entry['url']), ('ready', f'https://{self.NAME}.crm.example.invalid/'))
+        # The Dataverse URL and the finance and operations URL differ; lanes need both.
+        self.assertEqual(entry['fnoUrl'], f'https://{self.NAME}.operations.example.invalid/')
         self.assertTrue(entry['environmentId'])
         r, out = self.run_api()
         self.assertEqual(r.returncode, 0, out)
