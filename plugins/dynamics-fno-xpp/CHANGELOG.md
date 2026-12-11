@@ -11,11 +11,11 @@ The build, deploy, sync, SysTest, OData and UI loops, run on a real unified deve
   - every pac call has a time limit (`-TimeoutMinutes`), after which pac's process tree is killed;
   - it waits and retries while the environment is busy, in both forms pac reports that;
   - an Erp failure names the modules already deployed;
-  - the managed identity's pac profile is the lane's own (`ude-deploy-mi-<lane>`), and no other profile is deleted;
+  - the managed identity's pac profile is the lane's own (`ude-deploy-mi-<lane>`), no other profile is deleted, and a name over pac's 30 characters stops the run before pac is called;
   - `-PackageOnly` records the packaged modules, and `-DeployOnly` refuses any other;
   - it refuses to empty a folder it didn't make.
 
-  21 tests run it against stand-ins. The time limit, the busy retry and a deploy also ran on the build VM, with Windows PowerShell 5.1 and the real pac.
+  22 tests run it against stand-ins. The time limit and a deploy also ran on the build VM, with Windows PowerShell 5.1 and the real pac. erp's busy answer was seen there too, in a form the first check missed; the retry that now matches it is covered by a stand-in test only.
 - **`scripts/fno-service-account.py`**: gives an Entra app an F&O service account with only the roles you name, maps it in *Microsoft Entra applications*, and calls F&O once as the app. Idempotent, and it prints neither the app's ID nor its secret. It leaves an existing user that isn't mapped to the app alone unless `--replace-roles` is passed, and never changes a user holding System administrator or the caller's own. It created the user on the UDE in 14.0 s, in a version without those stops (the new-user path is unchanged); as the app, POST, PATCH, DELETE, a cross-company read and a custom service worked on the role's objects, and a standard entity outside it was 403. The committed version then ran on that user, already mapped, and changed nothing. 12 tests.
 - `fno-ude` section 4 rewritten from the run: the commands, timings, one-time setup (pac, the managed identity and its application user), what the deploy script checks, what the managed identity can reach, how lanes share the build VM (PackagesLocalDirectory, pac profiles) and five traps. `xpp-feedback-loops` has a UDE table and the inner loop there (about 2 min 45 s for a code change, the sum of three measured steps; about 25 minutes when a table, view, entity, menu item, form or security object changes).
 - `fno-ude`: what a dedicated UI-test account would need (a licence-free Entra user holding only the roles under test, a Conditional Access policy limiting it to the F&O app, one MFA sign-in with Playwright's `--save-storage`, the saved state, traces and HAR files kept private).

@@ -98,8 +98,11 @@ Erp (default): code only, one erp-package deploy per module, no database sync. U
 Deployer deploy of every module, with a full database sync.
 
 .PARAMETER ProfileName
--Auth Profile: the profile to select (required). -Auth ManagedIdentity: default ude-deploy-mi-<lane>;
-another name must start with ude-deploy-mi-, the names this script owns.
+-Auth Profile: the profile to select (required). -Auth ManagedIdentity: default ude-deploy-mi-<lane>,
+from the work folder's name; another name must start with ude-deploy-mi-, the names this script owns.
+pac allows 30 characters, which leaves 16 for the lane. The prefix is the only thing between lanes'
+profiles: -ProfileName ude-deploy-mi-<another lane>, or two work folders with the same name under
+different parents, share (and recreate) one profile. Keep one <drive>:\fno-ude\<lane> per lane.
 
 .PARAMETER TimeoutMinutes
 Time limit for each pac package deploy call. Default: 20 for Erp, 60 for Unified. pac auth calls
@@ -231,6 +234,10 @@ if ($Auth -eq 'ManagedIdentity') {
     if ($ProfileName -notlike 'ude-deploy-mi-*') { Fail "-Auth ManagedIdentity deletes and creates its profile, so its name must start with ude-deploy-mi- (got '$ProfileName')" 2 }
 } elseif (-not $ProfileName) {
     Fail '-Auth Profile needs -ProfileName: the pac profile to select' 2
+}
+if ($ProfileName.Length -gt 30) {  # pac auth --name takes 1 to 30 characters (Learn, pac auth)
+    Fail ("the pac profile name '$ProfileName' has $($ProfileName.Length) characters and pac allows 30: " +
+        'name the work folder with 16 characters or fewer, or pass a shorter -ProfileName ude-deploy-mi-<name>') 2
 }
 
 $files = Join-Path $WorkDir 'files'

@@ -92,6 +92,9 @@ with open(state_path) as f:
 with open(os.environ['FNO_TEST_CALLS'], 'a') as f:
     f.write(json.dumps({'tool': 'pac', 'args': args}) + '\n')
 if args[:1] == ['auth']:
+    if '--name' in args and not 1 <= len(args[args.index('--name') + 1]) <= 30:  # pac's documented limit
+        print('Error: The length of the name should be between 1 and 30', file=sys.stderr)
+        sys.exit(1)
     print(f'pac auth {args[1]}: ok')
     sys.exit(0)
 if args[:2] == ['package', 'deploy']:
@@ -354,6 +357,22 @@ class UdeDeployTests(unittest.TestCase):
         self.assertEqual(r.returncode, 2, out)
         self.assertIn('-Auth Profile needs -ProfileName', out)
         self.assertEqual(self.pac_calls(), [])
+
+    def test_a_profile_name_over_pacs_30_characters_stops_before_pac(self):
+        self.work = self.root / 'customer-integration-lane'  # ude-deploy-mi- + 25 characters = 39
+        r, out = self.run_deploy(modules='TAG')
+        self.assertEqual(r.returncode, 2, out)
+        self.assertIn("'ude-deploy-mi-customer-integration-lane' has 39 characters and pac allows 30", out)
+        self.assertEqual(self.pac_calls(), [])
+        self.assertFalse(self.work.exists())  # stopped before making the work folder
+        r, out = self.run_deploy('-ProfileName', 'ude-deploy-mi-cust-int', modules='TAG')
+        self.assertEqual(r.returncode, 0, out)
+        self.assertEqual(self.pac_calls('auth create')[0][:4], ['auth', 'create', '--name', 'ude-deploy-mi-cust-int'])
+        self.work = self.root / 'sixteen-chars-ok'  # exactly 30 with the prefix
+        self.calls.unlink()
+        r, out = self.run_deploy(modules='TAG')
+        self.assertEqual(r.returncode, 0, out)
+        self.assertEqual(self.pac_calls('auth create')[0][3], 'ude-deploy-mi-sixteen-chars-ok')
 
     def test_bad_arguments_exit_2(self):
         for extra, message in ((('-Environment', 'not a url'), 'https URL or an environment ID'),
