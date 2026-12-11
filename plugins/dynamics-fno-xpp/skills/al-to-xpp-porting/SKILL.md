@@ -54,7 +54,7 @@ argument-hint: "[AL object, feature or folder to port]"
 4. **Logic**: classes; table methods for trigger logic; number sequences; batch jobs; business events.
 5. **Security** for every menu item, entity and service operation; **labels** for every string.
 6. **UI**: forms only where users work in F&O itself.
-7. **Prove it**: contract tests against BC, then F&O; SysTests for the logic. The build, sync, SysTest, UI and OData loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); on UDE they're still pending.
+7. **Prove it**: contract tests against BC, then F&O; SysTests for the logic. The build, sync, SysTest, UI and OData loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); on a UDE, deploy, sync, SysTest and OData are verified too, and the UI loop needs an interactive sign-in (`fno-ude`).
 
 Port feature by feature, not object type by object type, so each step can be tested end to end.
 

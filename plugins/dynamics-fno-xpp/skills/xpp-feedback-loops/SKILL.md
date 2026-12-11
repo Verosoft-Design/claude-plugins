@@ -11,7 +11,7 @@ Process skills (superpowers, mattpocock-skills) say *when* to build, write a fai
 - **Verified on a 10.0.46 dev VM** (platform 7.0.7778.29, 2026-12-10), driven over SSH from a Linux agent box: build (labelc + xppc on one module), partial database sync, AOS recycle, SysTest through an in-AOS runner, xppbp, opening a form with Playwright, and OData and custom-service calls. The timings below are from that run. The loops ran the Microsoft tools directly; the MCP's `build_d365fo_project` and the d365fo.tools wrappers call the same tools but weren't the path used.
 - The read-only loops (lint, symbols, where-used, BP on chosen objects) were verified on 2026-10-29 with d365fo-mcp-server 1.21.0.
 - **SysTestConsole doesn't run on that VM** (`xpp-run-tests` has the three failures); the in-AOS runner is the working path.
-- **Unified developer experience (UDE):** we develop on UDE, not on LCS cloud-hosted VMs (our decision, 2026-12-10; Microsoft froze new LCS projects on 2026-02-16, existing ones keep working: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/lifecycle-services/lcs-project-creation-freeze). Each agent lane gets its own UDE environment, and a Windows Azure VM stays the build box (`fno-ude`). The build, deploy and sync loops on UDE are still **verified: pending**; the UI, OData, custom-service and in-AOS SysTest loops only need the environment URL and a token, so they should carry over, but haven't been run there.
+- **Unified developer experience (UDE):** we develop on UDE, not on LCS cloud-hosted VMs (our decision, 2026-12-10; Microsoft froze new LCS projects on 2026-02-16, existing ones keep working: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/lifecycle-services/lcs-project-creation-freeze). Each agent lane gets its own UDE environment, and a Windows Azure VM stays the build box (`fno-ude`). **Verified on a 10.0.49 UDE (2026-12-11):** build on the VM, deploy with `ude-deploy.ps1` (code only, or with a full sync), SysTest through the in-AOS runner, OData and custom services, as an Azure CLI user and as a non-admin Entra app. The UI loop there **needs an interactive sign-in**: the web client sends a bearer-token request to Entra's sign-in page. Timings in "On a UDE" below.
 
 ## The loops, fastest first
 
@@ -32,6 +32,23 @@ Process skills (superpowers, mattpocock-skills) say *when* to build, write a fai
 | Data check | read-only `sqlcmd -E -d AxDB -Q "SELECT … WHERE DATAAREAID = 'usmf'"` | what was actually written | the VM (SQL is local) | sqlcmd verified on `sys.databases` only |
 
 **The inner loop after an X++ change:** build → database sync (only if a table, view or field changed) → recycle the AOS → SysTest, OData or UI. About **3 minutes**, most of it OData rebuilding `$metadata` after the recycle: SysTest and custom services answer 12 s after the recycle; only OData waits. Copying the source to the VM took 2 s.
+
+### On a UDE
+
+The build is the VM's (above); everything after it runs against the lane's environment. Measured on 2026-12-11 on a 10.0.49 UDE with a two-module product built on 10.0.46 (`fno-ude` section 4 has the commands and traps).
+
+| Loop | Command | Verified |
+| --- | --- | --- |
+| Package | `ude-deploy.ps1 -PackageOnly` on the VM | yes: both modules 16.0 s warm, 24.4 s cold; one module 8.9 s |
+| Deploy, code only | `ude-deploy.ps1` (`pac package deploy --package-type erp … --db-sync None`, per module) | yes: 96–112 s a module in six runs, then the AOS restarts (first call to the new entity 28.4 s) |
+| Deploy with a sync | `ude-deploy.ps1 -Mode Unified` (Package Deployer, full sync) | yes: 24.6 min |
+| Module sync | `--db-sync Module` | **fails with pac 2.17.1** (`fno-ude` section 4) |
+| SysTest | in-AOS runner (`xpp-run-tests`), pointed at the UDE's finance and operations URL | yes: 18 tests 16.5–23.4 s, 21 s right after a code-only deploy; 14 tests 69.5 s on the first run after the first deploy |
+| OData | `curl` with a token to `/data/<set>` | yes: a GET 0.40–0.53 s warm; 54.3 s for the first call after the first deploy |
+| Custom service | `POST /api/services/…` | yes: 0.35 s a call |
+| UI | Playwright with a bearer header | **no: needs an interactive sign-in** (`fno-ude`, "The web client on a UDE needs an interactive sign-in"); keep UI checks on a dev VM |
+
+**The inner loop on a UDE:** build on the VM, deploy code only, then SysTest, OData or a custom service: about **2 min 45 s** for one changed test module, the sum of three measured steps: build 23 s (warm, copying the change to the VM included), package and deploy 132 s (`ude-deploy.ps1 -Modules <test module>`, Erp mode, over SSH), the changed test class 10 s right after the deploy. A change to a table, view, entity, menu item, form or security object needs the full-sync deploy instead: about **25 minutes**.
 
 A clean BP check is not a build: xppbp reads the last *compiled* metadata and does not diagnose compiler errors. A build is not behaviour: it says nothing about defaults, validation or posting. Most X++ bugs are behaviour bugs.
 
