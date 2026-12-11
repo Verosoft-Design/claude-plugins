@@ -6,7 +6,7 @@ argument-hint: "[menu item or form] [what to check]"
 
 # UI checks in the F&O web client
 
-**Status: verified on a 10.0.46 dev VM** (platform 7.0.7778.29, 2026-12-10) with a **headless Playwright script** on a Linux agent box: it opened a form by menu item, waited for the grid, and read the column headers and rows in **12–14 s**, signed in by an Entra token sent as a bearer header. The Playwright **MCP** route (a signed-in browser profile) is still not run.
+**Status: verified on a 10.0.46 dev VM** (platform 7.0.7778.29, 2026-12-10) with a **headless Playwright script** on a Linux agent box: it opened a form by menu item, waited for the grid, and read the column headers and rows in **12–14 s**, signed in by an Entra token sent as a bearer header. The Playwright **MCP** route (a signed-in browser profile) is still not run. **On a UDE the bearer header doesn't sign in** (10.0.49, 2026-12-11): the web client answers every request with a redirect to Entra's sign-in page, while OData accepts the same token. Keep UI checks on a dev VM until a UI-test account exists; `fno-ude` lists what that account needs.
 
 Task Recorder stopped working on cloud-hosted environments in January 2026, and RSAT is unsupported after May 2027. Playwright is the route for both checks and repeatable click paths.
 

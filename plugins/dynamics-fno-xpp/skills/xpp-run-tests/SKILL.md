@@ -6,7 +6,7 @@ argument-hint: "[test class,...]"
 
 # Run SysTest classes
 
-**Status: verified on a 10.0.46 dev VM** (platform 7.0.7778.29, 2026-12-10) with the **in-AOS runner**: a dev-only custom service that runs the named classes with `SysTestRunner` inside the AOS. **3–4 s for 8 tests**, and it went red with the real message when a test broke. `SysTestConsole.17.0.exe` does not run on that VM (section 3). On UDE the runner should work the same way once the test module is deployed (`fno-ude`); not run there yet.
+**Status: verified on a 10.0.46 dev VM** (platform 7.0.7778.29, 2026-12-10) with the **in-AOS runner**: a dev-only custom service that runs the named classes with `SysTestRunner` inside the AOS. **3–4 s for 8 tests**, and it went red with the real message when a test broke. `SysTestConsole.17.0.exe` does not run on that VM (section 3). **Verified on a 10.0.49 UDE too** (2026-12-11): the same runner, deployed with the test module by `ude-deploy.ps1` (`fno-ude`), ran 14 tests in 14–18 s warm, 69.5 s on the first run after a deploy, and 18 in 23 s. The UDE was provisioned without test modules: a test module that uses only the `SysTest*` classes (Application Foundation) needs none.
 
 Never report tests as passing without a run. No environment, a module that can't be built (someone else's uncommitted work), or no SysTest class means the status is "not run".
 

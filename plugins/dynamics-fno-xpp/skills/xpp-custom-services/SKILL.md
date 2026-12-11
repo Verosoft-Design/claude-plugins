@@ -103,7 +103,7 @@ Call JSON operations with `POST` and a JSON body. Learn shows the URL but not th
 ## 7. Limits and verification
 
 - Service protection limits return HTTP 429 with `Retry-After`; clients must back off. [Limits]
-- Build, recycle the AOS, call the operation, check the response against the contract (`fno-contract-tests`). The operation answers 12 s after the recycle; it doesn't wait for OData's `$metadata`. Build, recycle and the call are verified on a 10.0.46 dev VM (`xpp-build`); deploying to UDE is still **verified: pending** (`fno-ude`).
+- Build, recycle the AOS, call the operation, check the response against the contract (`fno-contract-tests`). The operation answers 12 s after the recycle; it doesn't wait for OData's `$metadata`. Build, recycle and the call are verified on a 10.0.46 dev VM (`xpp-build`); on a 10.0.49 UDE, deploying with `ude-deploy.ps1` and calling an operation (0.35 s) are verified too (`fno-ude`).
 
 ## References (read 2026-12-10)
 

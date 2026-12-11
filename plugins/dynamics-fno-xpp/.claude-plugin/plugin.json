@@ -1,7 +1,7 @@
 {
   "name": "dynamics-fno-xpp",
-  "version": "0.2.1",
-  "description": "Dynamics 365 Finance and Operations (X++) development for Claude Code: the community d365fo-mcp-server (symbols, where-used, labels, BP check, build, sync, SysTest), X++ metadata conventions with a post-edit XML lint (deny-listed modules, API contract checks), skills for data entities, custom services, security, number sequences, batch jobs, business events, workflow and labels grounded in Microsoft Learn, an AL-to-X++ porting map, a review skill, API contract tests against Business Central and F&O, and UDE provisioning with one environment per agent lane.",
+  "version": "0.3.0",
+  "description": "Dynamics 365 Finance and Operations (X++) development for Claude Code: the community d365fo-mcp-server (symbols, where-used, labels, BP check, build, sync, SysTest), X++ metadata conventions with a post-edit XML lint (deny-listed modules, API contract checks), skills for data entities, custom services, security, number sequences, batch jobs, business events, workflow and labels grounded in Microsoft Learn, an AL-to-X++ porting map, a review skill, API contract tests against Business Central and F&O, and UDE provisioning and deploys (no Visual Studio, a managed identity) with one environment per agent lane.",
   "author": {
     "name": "Alexis Turgeon"
   },

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.0 — 2026-12-11
+
+The build, deploy, sync, SysTest, OData and UI loops, run on a real unified developer environment (UDE): 10.0.49, Finance template, no demo data, provisioned without test modules, driven over SSH from a Linux agent box. Two modules (a product and its SysTest module) were built on a 10.0.46 build VM. The figures below were measured there.
+
+### Added
+
+- **`scripts/ude-deploy.ps1`: deploy to a UDE without Visual Studio.** On the build VM it packages built modules with the tools in PackagesLocalDirectory\bin (`New-XppRuntimePackage`, `CreateMetadataPackage`, `ModelUtil -convertToUnifiedPackage`) and deploys with the .NET Framework build of pac, signed in as the VM's managed identity (an application user with System Administrator in the lane's environment) or a pac profile. `-Mode Erp` (default) deploys code only, one `--package-type erp` deploy per module: **96–110 s a module**, then the AOS restarts. `-Mode Unified` deploys the unified package through Package Deployer with a full database sync: **24.6 min**. The script waits and retries while the environment is busy, refuses to empty a folder it didn't make, and has `-PackageOnly` and `-DeployOnly`. 14 tests run it against stand-ins.
+- **`scripts/fno-service-account.py`**: gives an Entra app an F&O service account with only the roles you name, maps it in *Microsoft Entra applications*, and calls F&O once as the app. Idempotent, and it prints neither the app's ID nor its secret. Run on the UDE in 14 s; as the app, writes and a custom service worked on the role's objects and a standard entity outside it was 403. 6 tests.
+- `fno-ude` section 4 rewritten from the run: the commands, timings, one-time setup (pac, the managed identity and its application user) and five traps. `xpp-feedback-loops` has a UDE table and the inner loop there (about 3 minutes plus the build for code; about 25 minutes when a table, view, entity, menu item, form or security object changes).
+- `fno-ude`: what a dedicated UI-test account would need (a licence-free Entra user, an F&O user per UDE, one MFA sign-in with Playwright's `--save-storage`, the saved state kept private).
+
+### Measured on the UDE
+
+- **SysTest:** the in-AOS runner works unchanged: 14 tests in 14–18 s warm, 69.5 s on the first run after a deploy, 18 tests in 23 s. The test module needed no test modules in the environment: it uses only the `SysTest*` classes of Application Foundation.
+- **OData and custom services** accept the Azure CLI user's token and an app's client-credentials token: 0.36–0.53 s a call warm, 54 s for the first call after the first deploy, 28 s after a code-only deploy; a custom service 0.35 s.
+- **The web client needs an interactive sign-in.** It redirects a request that carries a valid bearer token to Entra's sign-in page, where the dev VM accepted the header. UI checks stay on the dev VM (`xpp-ui-test`).
+- **A 10.0.46 build deploys to and runs on 10.0.49.**
+
+### Fixed
+
+- **Package Deployer needs a platform version in the package.** `CreateMetadataPackage` leaves `PlatformVersion` empty, and the deploy failed with "General Failure" ("Value cannot be null. Parameter name: v1"). `ude-deploy.ps1` writes it.
+- **Module sync doesn't work with pac 2.17.1.** `--db-sync Module --modules TAG` failed twice with DBSync `FailedDependency`: pac wraps the list in JSON, Microsoft's sync tool gets `-module "{Modules:[TAG]}"`, and its logger throws `FormatException` on the braces. `fno-ude` and `xpp-db-sync` say to deploy code only or with a full sync.
+- **A bare `pac package db-sync` is a full sync** of the environment (24.8 min, no prompt). The docs say to pass `--db-sync` every time.
+- `--package-type erp` takes a module zip, not the unified package's `TemplatePackage.dll` ("End of Central Directory record could not be found").
+- Status lines in `xpp-run-tests`, `xpp-db-sync`, `xpp-ui-test`, `fno-contract-tests`, `xpp-custom-services`, `xpp-review` and `al-to-xpp-porting` no longer say UDE is pending.
+
 ## 0.2.1 — 2026-12-10
 
 Corrections from a second measurement on the same 10.0.46 dev VM (paging over a standard entity, `/$count`, and a non-admin integration user: an Entra app mapped to a user holding only an integration role). Each is marked as measured on 10.0.46.

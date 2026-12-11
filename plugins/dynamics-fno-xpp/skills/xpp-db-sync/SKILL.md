@@ -6,7 +6,7 @@ argument-hint: "[table,entity,...]"
 
 # Database sync
 
-**Status: verified on a 10.0.46 dev VM** (platform 7.0.7778.29, 2026-12-10): a partial sync of one new table and its entity view took **68.7 s**, later syncs of the same two objects **40.2 s**, and dropping one view **9.8 s**. It ran `SyncEngine.exe` directly over SSH, as a local administrator, with Windows integrated security. The MCP's `dbSync` option and `Invoke-D365DbSync*` weren't the path used. On UDE, sync goes through Visual Studio or `pac package` (`fno-ude`), still **verified: pending**.
+**Status: verified on a 10.0.46 dev VM** (platform 7.0.7778.29, 2026-12-10): a partial sync of one new table and its entity view took **68.7 s**, later syncs of the same two objects **40.2 s**, and dropping one view **9.8 s**. It ran `SyncEngine.exe` directly over SSH, as a local administrator, with Windows integrated security. The MCP's `dbSync` option and `Invoke-D365DbSync*` weren't the path used. **On a UDE** there is no `SyncEngine.exe` to call: the sync runs inside a deploy (`ude-deploy.ps1 -Mode Unified`, a full sync, 24.6 min) or as `pac package db-sync --db-sync Full` (24.8 min), verified on 10.0.49 on 2026-12-11. Module sync fails with pac 2.17.1, and **a bare `pac package db-sync` is a full sync**: always pass `--db-sync` (`fno-ude` section 4).
 
 Sync makes AxDB match the compiled metadata. Run it after a **successful build** that changed tables, table extensions, views or data entities, and before recycling the AOS (`xpp-build`).
 

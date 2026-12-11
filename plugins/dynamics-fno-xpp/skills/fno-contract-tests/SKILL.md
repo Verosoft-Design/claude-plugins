@@ -79,7 +79,16 @@ Compare **shapes and behaviour, not values** that legitimately differ: GUIDs, nu
 - Seed data through the API itself in a setup step, and delete it in teardown, so runs don't depend on demo data.
 - One call by hand, to debug a case: take a token (`az account get-access-token --resource "$FNO_URL" --query accessToken -o tsv` on a dev environment) and pass the header through a file descriptor, so the token stays out of the command line and the shell history: `curl -sS -H @<(printf 'Authorization: Bearer %s\n' "$token") "$FNO_URL/data/<set>?\$top=5&cross-company=true"`.
 - Throttling: F&O answers 429 with `Retry-After`; the adapter waits and retries, and treats a BC 429 the same way. Keep the suite small enough to run after each F&O deploy.
-- First call after an F&O deploy or AOS recycle is slow: OData rebuilds `$metadata` (about 2 minutes on the 10.0.46 dev VM, 51.7 MB). Warm up before timing anything; after that a call takes 70–110 ms. [F&O OData]
+- First call after an F&O deploy or AOS recycle is slow: OData rebuilds `$metadata` (about 2 minutes on the 10.0.46 dev VM, 51.7 MB; 28–54 s on a 10.0.49 UDE). Warm up before timing anything; after that a call takes 70–110 ms on the dev VM and 0.36–0.53 s on the UDE. [F&O OData]
+- **The client's own app as the caller.** Run the suite as the Entra app the real client uses, mapped to a service account holding only the integration role, so a missing grant fails here rather than in production. `scripts/fno-service-account.py` sets that up in one environment, idempotently, with the admin's Azure CLI sign-in: it creates the F&O user (`SystemUsers`, with the language fields F&O requires), gives it exactly the `--role` roles and removes the rest (*System user* included), maps the app in *Microsoft Entra applications* (`SysAADClients`), and with `--check '<path>'` calls the environment once as the app. It reads the app's ID from a credentials file and never prints the ID or the secret:
+
+  ```sh
+  FNO_URL=<finance and operations URL> python3 scripts/fno-service-account.py \
+    --credentials <file with clientId, tenantId, clientSecret> --user <USERID> --user-name "<name>" \
+    --role <INTEGRATIONROLE> --company <dataAreaId> --check '/data/<set>?$top=1'
+  ```
+
+  Verified on a 10.0.49 UDE (2026-12-11), 14 s: as the app, POST, PATCH, DELETE, a cross-company read and a custom service worked on the role's objects, and a standard entity outside it was 403 "User is not authorized to read view …". Exit codes: 0 done, 1 a call failed or the check wasn't 2xx, 2 bad input, an unknown role, or the app already mapped to another user.
 
 ## 5. Reading the results
 
@@ -91,7 +100,7 @@ Compare **shapes and behaviour, not values** that legitimately differ: GUIDs, nu
 | fails on F&O only, behaviour | logic gap | fix in X++, add a SysTest for it |
 | differs by design (keys, company, events) | adapter rule | write it in the adapter and tell the client team |
 
-Report: targets, contract version, cases run/passed/failed per target, and every adapter rule added. The F&O build, sync, AOS recycle and OData loops this depends on are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); deploying to UDE is still **verified: pending** (`fno-ude`).
+Report: targets, contract version, cases run/passed/failed per target, and every adapter rule added. The F&O build, sync, AOS recycle and OData loops this depends on are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); on a 10.0.49 UDE (2026-12-11), deploy, OData (0.36–0.53 s a call warm) and custom services are verified too, with an Azure CLI user and with a non-admin Entra app (`fno-ude`). `scripts/fno-service-account.py` sets up that app's service account (below).
 
 ## References (Microsoft Learn, read 2026-12-10)
 

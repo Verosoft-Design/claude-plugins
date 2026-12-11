@@ -1,0 +1,204 @@
+"""fno-service-account.py against a local stand-in for F&O's OData and the Entra token endpoint.
+
+The stand-in keeps users, role assignments and Entra application records in memory and behaves as
+F&O did on 10.0.46 and on a UDE: a new user gets the System user role, an unknown role is absent
+from SecurityRoles, and the app's calls only answer with the app token.
+"""
+import contextlib
+import http.server
+import io
+import json
+import re
+import tempfile
+import threading
+import unittest
+import urllib.parse
+from pathlib import Path
+from unittest.mock import patch
+
+from fixtures import load
+
+sa = load('fno_service_account', 'fno-service-account.py')
+
+CLIENT_ID = '11111111-2222-3333-4444-555555555555'
+SECRET = 'not-a-real-secret-value'
+ROLES = {'SYSTEMUSER': 'System user', 'CONTOSOINTEGRATION': 'Contoso integration', 'SYSTEMADMINISTRATOR': 'System administrator'}
+
+
+class FakeFno(http.server.BaseHTTPRequestHandler):
+    state = None
+
+    def log_message(self, *a):
+        pass
+
+    def reply(self, status, body=None):
+        raw = b'' if body is None else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def body(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        return self.rfile.read(n) if n else b''
+
+    def filter_value(self, query, field):
+        f = urllib.parse.parse_qs(query).get('$filter', [''])[0]
+        m = re.search(field + r" eq '((?:[^']|'')*)'", f)
+        return m.group(1).replace("''", "'") if m else None
+
+    def do_POST(self):
+        s = self.state
+        url = urllib.parse.urlsplit(self.path)
+        raw = self.body()
+        s['calls'].append(('POST', url.path))
+        if url.path.endswith('/oauth2/v2.0/token'):
+            form = urllib.parse.parse_qs(raw.decode())
+            s['token_forms'].append(form)
+            if form.get('client_secret') != [SECRET]:
+                return self.reply(401, {'error': 'invalid_client'})
+            return self.reply(200, {'access_token': 'app-token', 'token_type': 'Bearer'})
+        if self.headers.get('Authorization') != 'Bearer admin-token':
+            return self.reply(401)
+        b = json.loads(raw)
+        if url.path == '/data/SystemUsers':
+            missing = [f for f in ('UserInfo_language', 'Helplanguage') if not b.get(f)]
+            if missing:  # as F&O answers on a UDE
+                return self.reply(400, {'error': {'message': f"Write validation failed. Infolog: Warning: Field '{missing[0]}' must be filled in."}})
+            s['users'][b['UserID']] = b
+            s['assoc'].add((b['UserID'], 'SYSTEMUSER'))  # F&O gives every new user System user
+            return self.reply(201, b)
+        if url.path == '/data/SecurityUserRoleAssociations':
+            s['assoc'].add((b['UserId'], b['SecurityRoleIdentifier'].upper()))
+            return self.reply(201, b)
+        if url.path == '/data/SysAADClients':
+            s['clients'][b['AADClientId']] = b
+            return self.reply(201, b)
+        self.reply(404)
+
+    def do_DELETE(self):
+        s = self.state
+        s['calls'].append(('DELETE', urllib.parse.unquote(self.path)))
+        m = re.match(r"/data/SecurityUserRoleAssociations\(UserId='([^']+)',SecurityRoleIdentifier='([^']+)'\)", urllib.parse.unquote(self.path))
+        if not m or self.headers.get('Authorization') != 'Bearer admin-token':
+            return self.reply(404)
+        s['assoc'].discard((m.group(1), m.group(2)))
+        self.reply(204)
+
+    def do_GET(self):
+        s = self.state
+        url = urllib.parse.urlsplit(self.path)
+        s['calls'].append(('GET', url.path))
+        auth = self.headers.get('Authorization')
+        if url.path == '/data/ContosoReasonCodes':
+            if auth != 'Bearer app-token':
+                return self.reply(401)
+            if s.get('app_forbidden'):
+                return self.reply(403, {'error': {'message': 'User is not authorized to read view ContosoReasonCodeEntity'}})
+            return self.reply(200, {'value': [{'code': 'A'}]})
+        if auth != 'Bearer admin-token':
+            return self.reply(401)
+        if url.path == '/data/SecurityRoles':
+            rid = self.filter_value(url.query, 'SecurityRoleIdentifier')
+            rows = [{'SecurityRoleIdentifier': rid, 'SecurityRoleName': ROLES[rid]}] if rid in ROLES and rid in s['roles'] else []
+            return self.reply(200, {'value': rows})
+        if url.path == '/data/SystemUsers':
+            uid = self.filter_value(url.query, 'UserID')
+            u = s['users'].get(uid)
+            return self.reply(200, {'value': [{'UserID': uid, 'UserName': u['UserName'], 'Enabled': True, 'Company': u['Company']}] if u else []})
+        if url.path == '/data/SecurityUserRoleAssociations':
+            uid = self.filter_value(url.query, 'UserId')
+            return self.reply(200, {'value': [{'SecurityRoleIdentifier': r} for (u, r) in sorted(s['assoc']) if u == uid]})
+        if url.path == '/data/SysAADClients':
+            cid = self.filter_value(url.query, 'AADClientId')
+            c = s['clients'].get(cid)
+            return self.reply(200, {'value': [{'Name': c['Name'], 'UserId': c['UserId']}] if c else []})
+        self.reply(404)
+
+
+class ServiceAccountTest(unittest.TestCase):
+    def setUp(self):
+        self.state = {'users': {}, 'assoc': set(), 'clients': {}, 'calls': [], 'token_forms': [],
+                      'roles': set(ROLES)}
+        handler = type('Handler', (FakeFno,), {'state': self.state})
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f'http://127.0.0.1:{self.server.server_port}'
+        self.tmp = tempfile.TemporaryDirectory()
+        self.creds = Path(self.tmp.name) / 'app.json'
+        self.creds.write_text(json.dumps({'clientId': CLIENT_ID, 'clientSecret': SECRET, 'tenantId': 'tenant-x',
+                                          'displayName': 'Contoso app (dev)'}))
+        self.patches = [patch.object(sa, 'az_token', lambda resource: 'admin-token'),
+                        patch.object(sa, 'LOGIN_BASE', self.base)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+
+    def run_script(self, *extra, role='CONTOSOINTEGRATION'):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = sa.main(['--url', self.base, '--credentials', str(self.creds), '--user', 'ContosoSvc',
+                            '--user-name', 'Contoso service account', '--company', 'dat', '--role', role, *extra])
+        text = out.getvalue()
+        self.assertNotIn(SECRET, text)
+        self.assertNotIn(CLIENT_ID, text)
+        return code, text
+
+    def test_creates_user_with_only_the_role_and_maps_the_app(self):
+        code, out = self.run_script()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.state['users']['ContosoSvc']['Company'], 'dat')
+        self.assertEqual(self.state['users']['ContosoSvc']['AccountType'], 'ClaimsUser')
+        self.assertEqual(self.state['users']['ContosoSvc']['UserInfo_language'], 'en-us')
+        self.assertEqual({r for (u, r) in self.state['assoc'] if u == 'ContosoSvc'}, {'CONTOSOINTEGRATION'})
+        self.assertIn('removed SYSTEMUSER', out)
+        self.assertEqual(self.state['clients'][CLIENT_ID], {'AADClientId': CLIENT_ID, 'Name': 'Contoso app (dev)', 'UserId': 'ContosoSvc'})
+
+    def test_second_run_changes_nothing(self):
+        self.run_script()
+        before = len([c for c in self.state['calls'] if c[0] != 'GET'])
+        code, out = self.run_script()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len([c for c in self.state['calls'] if c[0] != 'GET']), before)
+        self.assertIn('exists', out)
+        self.assertIn('already mapped', out)
+
+    def test_unknown_role_stops_before_any_change(self):
+        self.state['roles'].discard('CONTOSOINTEGRATION')
+        code, out = self.run_script()
+        self.assertEqual(code, 2)
+        self.assertIn('does not exist', out)
+        self.assertEqual([c for c in self.state['calls'] if c[0] != 'GET'], [])
+
+    def test_app_mapped_to_another_user_stops(self):
+        self.state['clients'][CLIENT_ID] = {'AADClientId': CLIENT_ID, 'Name': 'x', 'UserId': 'Admin'}
+        code, out = self.run_script()
+        self.assertEqual(code, 2)
+        self.assertIn('already mapped to the F&O user Admin', out)
+        self.assertNotIn('ContosoSvc', self.state['users'])
+
+    def test_check_calls_as_the_app(self):
+        code, out = self.run_script('--check', '/data/ContosoReasonCodes?$top=1')
+        self.assertEqual(code, 0, out)
+        self.assertIn('check as the app: GET /data/ContosoReasonCodes HTTP 200', out)
+        self.assertIn('1 rows', out)
+        form = self.state['token_forms'][0]
+        self.assertEqual(form['grant_type'], ['client_credentials'])
+        self.assertEqual(form['scope'], [self.base + '/.default'])
+
+    def test_check_that_is_refused_fails(self):
+        self.state['app_forbidden'] = True
+        code, out = self.run_script('--check', '/data/ContosoReasonCodes?$top=1')
+        self.assertEqual(code, 1)
+        self.assertIn('HTTP 403 User is not authorized', out)
+
+
+if __name__ == '__main__':
+    unittest.main()
