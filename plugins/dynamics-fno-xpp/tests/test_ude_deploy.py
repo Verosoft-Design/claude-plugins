@@ -153,7 +153,7 @@ class UdeDeployTests(unittest.TestCase):
         write(self.pld / 'bin' / 'CreatePackage.psm1', FAKE_CREATE_PACKAGE)
         for tool in ('Microsoft.Dynamics.AXCreateDeployablePackageBase.dll', 'ModelUtil.exe', 'BaseMetadataDeployablePackage.zip'):
             write(self.pld / 'bin' / tool, 'placeholder')
-        for module in ('TAG', 'TAGTest', 'TAG_Ext'):
+        for module in ('TAG', 'TAGTest', 'TAG_Ext', 'MyModel'):
             write(self.pld / module / 'bin' / f'Dynamics.AX.{module}.dll', 'built')
         self.work = self.root / 'lane 1'  # a space, so pac's command line must be quoted
         self.calls = self.root / 'calls.jsonl'
@@ -385,19 +385,19 @@ class UdeDeployTests(unittest.TestCase):
     def test_lanes_file_accepts_the_lanes_own_environment(self):
         other = 'https://lane2.crm.example.invalid/'
         lanes = self.lanes_file(**{'lane-1': (LANE_ID, ENVIRONMENT), 'lane2': ('22222222-2222-2222-2222-222222222222', other)})
-        r, out = self.run_deploy('-LanesFile', str(lanes), modules='TAG')  # the lane is the work folder's name
+        r, out = self.run_deploy('-LanesFile', str(lanes), modules='MyModel')  # the lane is the work folder's name
         self.assertEqual(r.returncode, 0, out)
         self.assertIn("lane lane-1: https://lane1.crm.example.invalid/, as the lanes file records", out)
         self.assertEqual(self.pac_calls('package deploy')[0][-3], ENVIRONMENT)
         # The URL compared without case or a trailing slash, or the environment ID.
         for environment in ('HTTPS://LANE1.crm.example.invalid', LANE_ID.upper()):
             with self.subTest(environment=environment):
-                r, out = self.run_deploy('-LanesFile', str(lanes), '-Environment', environment, modules='TAG', environment=False)
+                r, out = self.run_deploy('-LanesFile', str(lanes), '-Environment', environment, modules='MyModel', environment=False)
                 self.assertEqual(r.returncode, 0, out)
 
     def test_lanes_file_gives_the_environment_when_it_is_left_out(self):
         lanes = self.lanes_file(**{'lane-1': (LANE_ID, ENVIRONMENT)})
-        r, out = self.run_deploy('-LanesFile', str(lanes), modules='TAG', environment=False)
+        r, out = self.run_deploy('-LanesFile', str(lanes), modules='MyModel', environment=False)
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(self.pac_calls('auth create')[0][-1], ENVIRONMENT)
         self.assertEqual(self.pac_calls('package deploy')[0][-3], ENVIRONMENT)
@@ -410,7 +410,7 @@ class UdeDeployTests(unittest.TestCase):
         self.assertIn("isn't lane lane-1's environment", out)
         self.assertIn(ENVIRONMENT, out)
         self.assertEqual(self.recorded(), [], 'nothing packaged, pac never called')
-        r, out = self.run_deploy('-LanesFile', str(lanes), '-Lane', 'lane2', '-Environment', other, modules='TAG', environment=False)
+        r, out = self.run_deploy('-LanesFile', str(lanes), '-Lane', 'lane2', '-Environment', other, modules='MyModel', environment=False)
         self.assertEqual(r.returncode, 0, out)  # -Lane names the entry
 
     def test_lanes_file_problems_stop_the_run(self):
@@ -423,7 +423,7 @@ class UdeDeployTests(unittest.TestCase):
                                      (no_url, ('-Environment', ENVIRONMENT), "isn't lane lane-1's environment"),
                                      (no_url, (), 'records no URL for lane lane-1')):
             with self.subTest(file=path.name, extra=extra):
-                r, out = self.run_deploy('-LanesFile', str(path), *extra, modules='TAG', environment=False)
+                r, out = self.run_deploy('-LanesFile', str(path), *extra, modules='MyModel', environment=False)
                 self.assertEqual(r.returncode, 2, out)
                 self.assertIn(message, out)
         self.assertEqual(self.recorded(), [])

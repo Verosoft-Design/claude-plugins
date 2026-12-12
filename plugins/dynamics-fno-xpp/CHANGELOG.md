@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.0 — 2026-12-12
+
+Posting through F&O's standard journals, custom services and batch jobs reworked, and the lessons from building a product's first two phases, each in the skill where an agent needs it, with its symptom and fix. The lessons were observed on a 10.0.46 cloud-hosted dev environment with demo data, not on a UDE; each one says so.
+
+### Added
+
+- **`xpp-journal-posting`**: post from your own code through the module's journals and F&O's posting classes, never by writing ledger, inventory or project transactions. Which journal for what (general, inventory movement, adjustment and counting; project and fixed-asset journals later), journal names in parameters, posting switches off by default, lines through the tables' own methods and the journal framework, posting inside the caller's transaction, ledger dimensions from `LedgerDimensionFacade`, default dimensions merged in your own order, the period check, warehouse-managed and non-stocked items, and the tests each posting module needs.
+- **`fno-service-account.py` checks the credentials file before reading it.** It stops when other users can read or write the file (any group or other bit; not on Windows), when git tracks it, when it sits in a git work tree without being ignored, and when git isn't there to confirm it is ignored. A symlink is judged by its target. 8 tests.
+- **`ude-deploy.ps1 -LanesFile`** (and `-Lane`): deploys only to the environment the lanes file records for the lane, compared by URL (case and trailing slash ignored) or environment ID; it gives the environment when `-Environment` is left out, and stops on a missing file, invalid JSON, an unknown lane or another lane's environment before anything runs. 5 tests, against stand-ins only; not run on the build VM yet.
+
+### Changed
+
+- **`xpp-custom-services`**: one runner per operation, the outermost one. It checks the company exists and that the caller holds a role granting the operation there before `changecompany`, runs the work in one transaction, retries a duplicate key at transaction level 0 (not for an operation that commits in parts) and maps errors to a reply code with the infolog's text. SOAP-style operations ported from Business Central (`jsonText` in and out, `return_value`). A missing Invoke grant is 401 "Entry point security access denied to current user for operation '…'".
+- **`xpp-batch-jobs`**: batch groups and priority-based scheduling, recurring jobs returning to waiting, restartable runs (one transaction per unit, progress recorded with the work, failures recorded per unit), parallel runtime tasks, and set-based writes with Learn's table of when they fall back to row by row and what `skip*` skips.
+- **`xpp-number-sequences`** rewritten: the reference is registered in the module's `NumberSeqApplicationModule` and loaded by the parameters form; who may set a sequence up (never `unchecked(Uncheck::TableSecurityPermission)` to create one at first use); concurrent writers need a noncontinuous sequence, not "last number + 1"; taking a number goes through `NumberSequenceTable.update()` (every number of a continuous sequence, the first of any), so a data event handler there must return at once unless a field it cares about changed.
+- **`xpp-conventions-tables`**: one root string EDT per length. An EDT that extends another takes the root's length and ignores its own `StringSize`, silently cutting values.
+- **`xpp-conventions-classes`**: transactions. Catch only `UpdateConflict` and `DuplicateKeyException` inside one; retry at level 0 in the outermost runner (a service operation, an OData action, a batch task); "last number + 1" keys collide.
+- **`xpp-data-entities`**: an OData action needs an Invoke grant on its method, or a non-admin caller gets 403 "User is not authorized to invoke method …"; a bound action runs in the caller's default company and must `changecompany(this.DataAreaId)`; collection actions; `$select` is ignored on an action's answer; `gt`/`ge` on a string field is 400, so keyset paging by a string key goes through a collection action; a query string over 2,048 bytes is a 404 with an empty body (IIS `maxQueryString`), so a long read goes as a `GET` inside a multipart `$batch`.
+- **`xpp-security`**: Invoke grants for entity actions. **`fno-contract-tests`**: adapter rows for action grants, string comparisons, keyset paging and URL length.
+- `fno-ude`, `fno-contract-tests` and the README describe the new checks. Examples in the reworked skills use generic names (`MyPostingService`, `MyEntity`).
+
 ## 0.3.0 — 2026-12-11
 
 The build, deploy, sync, SysTest, OData and UI loops, run on a real unified developer environment (UDE): 10.0.49, Finance template, no demo data, provisioned without test modules, driven over SSH from a Linux agent box. Two modules (a product and its SysTest module) were built on a 10.0.46 build VM. The figures below were measured there.
