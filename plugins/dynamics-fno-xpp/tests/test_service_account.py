@@ -9,7 +9,10 @@ import contextlib
 import http.server
 import io
 import json
+import os
 import re
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -122,7 +125,7 @@ class FakeFno(http.server.BaseHTTPRequestHandler):
         self.reply(404)
 
 
-class ServiceAccountTest(unittest.TestCase):
+class FakeFnoCase(unittest.TestCase):
     def setUp(self):
         self.state = {'users': {}, 'assoc': set(), 'clients': {}, 'calls': [], 'token_forms': [],
                       'roles': set(ROLES)}
@@ -134,6 +137,7 @@ class ServiceAccountTest(unittest.TestCase):
         self.creds = Path(self.tmp.name) / 'app.json'
         self.creds.write_text(json.dumps({'clientId': CLIENT_ID, 'clientSecret': SECRET, 'tenantId': 'tenant-x',
                                           'displayName': 'Contoso app (dev)'}))
+        self.creds.chmod(0o600)
         self.patches = [patch.object(sa, 'az_token', lambda resource: ADMIN_TOKEN),
                         patch.object(sa, 'LOGIN_BASE', self.base)]
         for p in self.patches:
@@ -163,6 +167,8 @@ class ServiceAccountTest(unittest.TestCase):
         self.assertNotIn(CLIENT_ID, text)
         return code, text
 
+
+class ServiceAccountTest(FakeFnoCase):
     def test_creates_user_with_only_the_role_and_maps_the_app(self):
         code, out = self.run_script()
         self.assertEqual(code, 0, out)
@@ -259,6 +265,79 @@ class ServiceAccountTest(unittest.TestCase):
         code, out = self.run_script('--check', '/data/ContosoReasonCodes?$top=1')
         self.assertEqual(code, 1)
         self.assertIn('HTTP 403 User is not authorized', out)
+
+
+def git(*args, cwd):
+    subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True)
+
+
+class CredentialsFileTest(FakeFnoCase):
+    """The app's secret file: readable by its owner only, and never in a git work tree unless git ignores it."""
+
+    def assert_stopped_before_any_call(self, code, out, *expected):
+        self.assertEqual(code, 2, out)
+        self.assertIn('STOPPED:', out)
+        for text in expected:
+            self.assertIn(text, out)
+        self.assertEqual(self.state['calls'], [], 'nothing is called before the file is checked')
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
+    def test_a_file_others_can_read_is_refused(self):
+        for mode in (0o644, 0o640, 0o604, 0o660):
+            with self.subTest(mode=oct(mode)):
+                self.creds.chmod(mode)
+                code, out = self.run_script()
+                self.assert_stopped_before_any_call(code, out, 'other users', f'{mode:o}', 'chmod 600')
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
+    def test_owner_only_modes_are_accepted(self):
+        for mode in (0o600, 0o400):
+            with self.subTest(mode=oct(mode)):
+                self.creds.chmod(mode)
+                self.assertIsNone(sa.credentials_file_problem(str(self.creds)))
+
+    def test_file_modes_are_not_read_on_windows(self):
+        self.creds.chmod(0o644)
+        self.assertIsNone(sa.credentials_file_problem(str(self.creds), posix=False))
+
+    @unittest.skipUnless(shutil.which('git'), 'git not found')
+    def test_a_file_inside_a_git_work_tree_is_refused(self):
+        git('init', '-q', cwd=self.tmp.name)
+        code, out = self.run_script()
+        self.assert_stopped_before_any_call(code, out, "inside the git work tree", "isn't ignored")
+
+    @unittest.skipUnless(shutil.which('git'), 'git not found')
+    def test_a_file_git_tracks_is_refused_even_when_a_pattern_ignores_it(self):
+        git('init', '-q', cwd=self.tmp.name)
+        git('add', 'app.json', cwd=self.tmp.name)
+        (Path(self.tmp.name) / '.gitignore').write_text('app.json\n')
+        code, out = self.run_script()
+        self.assert_stopped_before_any_call(code, out, 'tracked by git', 'git rm --cached')
+
+    @unittest.skipUnless(shutil.which('git'), 'git not found')
+    def test_an_ignored_file_inside_a_work_tree_is_accepted(self):
+        git('init', '-q', cwd=self.tmp.name)
+        (Path(self.tmp.name) / '.gitignore').write_text('*.json\n')
+        code, out = self.run_script()
+        self.assertEqual(code, 0, out)
+
+    def test_a_work_tree_without_git_to_ask_is_refused(self):
+        (Path(self.tmp.name) / '.git').mkdir()
+        with patch.object(sa, 'GIT', 'git-that-does-not-exist'):
+            code, out = self.run_script()
+        self.assert_stopped_before_any_call(code, out, "git isn't available")
+
+    @unittest.skipIf(os.name == 'nt', 'symbolic links')
+    def test_a_link_is_judged_by_the_file_it_points_to(self):
+        repo = Path(self.tmp.name) / 'repo'
+        repo.mkdir()
+        (repo / '.git').mkdir()
+        target = repo / 'app.json'
+        self.creds.rename(target)
+        self.creds.symlink_to(target)
+        with patch.object(sa, 'GIT', 'git-that-does-not-exist'):
+            code, out = self.run_script()
+        self.assert_stopped_before_any_call(code, out, str(repo))
 
 
 if __name__ == '__main__':

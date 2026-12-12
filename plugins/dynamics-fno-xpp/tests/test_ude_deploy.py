@@ -24,6 +24,7 @@ from fixtures import SCRIPTS, write
 
 PWSH = next((p for p in (os.environ.get('FNO_PWSH'), shutil.which('pwsh'), shutil.which('powershell')) if p and Path(p).exists()), None)
 ENVIRONMENT = 'https://lane1.crm.example.invalid/'
+LANE_ID = '11111111-aaaa-4bbb-8ccc-111111111111'
 PLATFORM = '7.0.7778.29'
 
 RECORD = r'''
@@ -373,6 +374,63 @@ class UdeDeployTests(unittest.TestCase):
         r, out = self.run_deploy(modules='TAG')
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(self.pac_calls('auth create')[0][3], 'ude-deploy-mi-sixteen-chars-ok')
+
+    def lanes_file(self, **lanes):
+        """A lanes file as ude-provision.ps1 writes it: lane -> environment, ID, Dataverse URL, F&O URL."""
+        entries = {lane: {'environment': f'fnodev-{lane}', 'environmentId': env_id, 'url': url,
+                          'fnoUrl': url and url.replace('.crm.', '.operations.'), 'developer': None, 'status': 'ready'}
+                   for lane, (env_id, url) in lanes.items()}
+        return write(self.root / 'state' / 'ude-lanes.json', json.dumps(entries, indent=2))
+
+    def test_lanes_file_accepts_the_lanes_own_environment(self):
+        other = 'https://lane2.crm.example.invalid/'
+        lanes = self.lanes_file(**{'lane-1': (LANE_ID, ENVIRONMENT), 'lane2': ('22222222-2222-2222-2222-222222222222', other)})
+        r, out = self.run_deploy('-LanesFile', str(lanes), modules='TAG')  # the lane is the work folder's name
+        self.assertEqual(r.returncode, 0, out)
+        self.assertIn("lane lane-1: https://lane1.crm.example.invalid/, as the lanes file records", out)
+        self.assertEqual(self.pac_calls('package deploy')[0][-3], ENVIRONMENT)
+        # The URL compared without case or a trailing slash, or the environment ID.
+        for environment in ('HTTPS://LANE1.crm.example.invalid', LANE_ID.upper()):
+            with self.subTest(environment=environment):
+                r, out = self.run_deploy('-LanesFile', str(lanes), '-Environment', environment, modules='TAG', environment=False)
+                self.assertEqual(r.returncode, 0, out)
+
+    def test_lanes_file_gives_the_environment_when_it_is_left_out(self):
+        lanes = self.lanes_file(**{'lane-1': (LANE_ID, ENVIRONMENT)})
+        r, out = self.run_deploy('-LanesFile', str(lanes), modules='TAG', environment=False)
+        self.assertEqual(r.returncode, 0, out)
+        self.assertEqual(self.pac_calls('auth create')[0][-1], ENVIRONMENT)
+        self.assertEqual(self.pac_calls('package deploy')[0][-3], ENVIRONMENT)
+
+    def test_lanes_file_refuses_another_lanes_environment_before_anything_runs(self):
+        other = 'https://lane2.crm.example.invalid/'
+        lanes = self.lanes_file(**{'lane-1': (LANE_ID, ENVIRONMENT), 'lane2': ('22222222-2222-2222-2222-222222222222', other)})
+        r, out = self.run_deploy('-LanesFile', str(lanes), '-Environment', other, environment=False)
+        self.assertEqual(r.returncode, 2, out)
+        self.assertIn("isn't lane lane-1's environment", out)
+        self.assertIn(ENVIRONMENT, out)
+        self.assertEqual(self.recorded(), [], 'nothing packaged, pac never called')
+        r, out = self.run_deploy('-LanesFile', str(lanes), '-Lane', 'lane2', '-Environment', other, modules='TAG', environment=False)
+        self.assertEqual(r.returncode, 0, out)  # -Lane names the entry
+
+    def test_lanes_file_problems_stop_the_run(self):
+        missing = self.root / 'state' / 'none.json'
+        broken = write(self.root / 'state' / 'broken.json', '{not json')
+        no_url = self.lanes_file(**{'lane-1': (LANE_ID, None)})
+        other_lane = write(self.root / 'state' / 'other.json', json.dumps({'lane9': {'url': ENVIRONMENT}}))
+        for path, extra, message in ((missing, (), "doesn't exist"), (broken, (), "isn't valid JSON"),
+                                     (other_lane, (), "has no lane 'lane-1'"),
+                                     (no_url, ('-Environment', ENVIRONMENT), "isn't lane lane-1's environment"),
+                                     (no_url, (), 'records no URL for lane lane-1')):
+            with self.subTest(file=path.name, extra=extra):
+                r, out = self.run_deploy('-LanesFile', str(path), *extra, modules='TAG', environment=False)
+                self.assertEqual(r.returncode, 2, out)
+                self.assertIn(message, out)
+        self.assertEqual(self.recorded(), [])
+
+    def test_package_only_ignores_the_lanes_file(self):
+        r, out = self.run_deploy('-PackageOnly', '-LanesFile', str(self.root / 'state' / 'none.json'), environment=False)
+        self.assertEqual(r.returncode, 0, out)
 
     def test_bad_arguments_exit_2(self):
         for extra, message in ((('-Environment', 'not a url'), 'https URL or an environment ID'),

@@ -115,6 +115,7 @@ Per lane, as that lane's own Windows account (Visual Studio keeps one active met
 - When an Erp deploy fails after earlier modules went in, it names the modules deployed and not deployed: the environment then runs a mix of old and new code.
 - `-PackageOnly` records the packaged modules in the work folder's `.ude-deploy` marker. `-DeployOnly` refuses a module the package doesn't hold, and in Unified mode anything but the exact packaged set.
 - Before packaging, it prints when each module's DLL was written, so a stale build, or another lane's, shows.
+- With `-LanesFile <the lanes file>` (optional), it deploys only to the environment that file records for the lane (`-Lane`, by default the work folder's name): `-Environment` must be the entry's `url` or `environmentId`, or is taken from `url` when left out. A lane the file doesn't have, or another environment, stops the run before anything is packaged. Stand-in tests only; not run on the build VM yet.
 
 One-time setup, per build VM and lane environment (done once, for one build VM and one UDE):
 
@@ -128,7 +129,7 @@ One-time setup, per build VM and lane environment (done once, for one build VM a
 - remove that application user when a lane's environment is retired;
 - keep sign-in to the build VM to the people and agents who run lanes.
 
-"One UDE per lane" is therefore a convention, not something the identity enforces: a lane on the VM can deploy to another lane's UDE. Give each lane only its own environment's URL.
+"One UDE per lane" is therefore a convention, not something the identity enforces: a lane on the VM can deploy to another lane's UDE. Give each lane only its own environment's URL, and pass `-LanesFile` so the script checks it.
 
 **Lanes share the build VM:**
 

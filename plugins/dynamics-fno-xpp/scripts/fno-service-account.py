@@ -13,7 +13,12 @@ for the app and calls one path, which proves the mapping and the role.
         --role CONTOSOINTEGRATION --company <dataAreaId> --check '/data/<set>?$top=1'
 
 The app's JSON file holds clientId, and for --check also tenantId and clientSecret: keep it outside
-any repository, never committed, readable by you only (mode 600). The script doesn't check its mode.
+any repository, readable by you only (mode 600). Before reading it, the script stops (exit 2, nothing
+called) when the file, or the file a link points to:
+- can be read or written by other users (any group or other permission bit; not checked on Windows,
+  where the file's ACL decides);
+- is tracked by git, or sits in a git work tree without git ignoring it, or in a work tree where git
+  isn't there to ask.
 Nothing from it is printed; the app is named by --app-name or the file's displayName. Tokens stay
 in memory. The F&O URL may come from FNO_URL instead of --url.
 
@@ -45,10 +50,52 @@ import urllib.request
 LOGIN_BASE = 'https://login.microsoftonline.com'
 NETWORK_DOMAIN = 'https://sts.windows.net/'
 SYSADMIN = '-SYSADMIN-'  # the System administrator role's identifier (SecurityRoles, measured on a UDE)
+GIT = 'git'
 
 
 class CallFailed(Exception):
     pass
+
+
+def git_root(path):
+    """The work tree holding path: the nearest folder with a .git folder, or a .git file in a worktree."""
+    d = os.path.dirname(path)
+    while True:
+        if os.path.exists(os.path.join(d, '.git')):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def credentials_file_problem(path, posix=(os.name == 'posix')):
+    """Why the credentials file must not be used, or None. Checks the file a link points to."""
+    real = os.path.realpath(os.path.expanduser(path))
+    if not os.path.isfile(real):
+        return f'the credentials file {path} does not exist'
+    if posix:
+        mode = os.stat(real).st_mode & 0o777
+        if mode & 0o077:
+            return (f'the credentials file {real} can be read or written by other users (mode {mode:o}): '
+                    f'chmod 600 it, and keep it outside any repository')
+    root = git_root(real)
+    if root is None:
+        return None
+    rel = os.path.relpath(real, root)
+    try:
+        tracked = subprocess.run([GIT, '-C', root, 'ls-files', '--error-unmatch', '--', rel], capture_output=True, text=True)
+        ignored = subprocess.run([GIT, '-C', root, 'check-ignore', '-q', '--', rel], capture_output=True, text=True)
+    except OSError:
+        return (f"the credentials file {real} is inside the git work tree {root}, and git isn't available to "
+                f'confirm it is ignored: move it outside the repository')
+    if tracked.returncode == 0:
+        return (f'the credentials file {real} is tracked by git in {root}: move it outside the repository, '
+                f'`git rm --cached` it, and replace the secret it holds, which the history keeps')
+    if ignored.returncode != 0:
+        return (f"the credentials file {real} is inside the git work tree {root} and isn't ignored: "
+                f'move it outside the repository')
+    return None
 
 
 def az_token(resource):
@@ -219,6 +266,10 @@ def main(argv=None):
     if not (parsed.scheme == 'https' and parsed.hostname) and not (parsed.scheme == 'http' and parsed.hostname == '127.0.0.1'):
         p.error('--url (or FNO_URL) must be the https F&O URL')
     url = args.url.rstrip('/')
+    problem = credentials_file_problem(args.credentials)
+    if problem:
+        print(f'STOPPED: {problem}')
+        return 2
     with open(os.path.expanduser(args.credentials)) as f:
         creds = json.load(f)
     client_id = creds.get('clientId') or creds.get('appId')

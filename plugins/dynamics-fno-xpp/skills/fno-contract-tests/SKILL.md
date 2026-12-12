@@ -84,7 +84,7 @@ Compare **shapes and behaviour, not values** that legitimately differ: GUIDs, nu
   - a user that already exists and isn't mapped to this app keeps its roles unless you pass `--replace-roles`;
   - a user holding System administrator, or the Azure CLI caller's own F&O user, is never changed, and `--role -SYSADMIN-` is refused.
 
-  Keep the credentials file outside any repository, never committed, readable by you only (mode 600). Prefer a certificate to a client secret for the app when the client allows it.
+  Keep the credentials file outside any repository, never committed, readable by you only (mode 600). The script stops before reading it (exit 2, nothing called) when other users can read or write it (any group or other permission bit; not checked on Windows, where the file's ACL decides), or when git tracks it or it sits in a git work tree without git ignoring it. Prefer a certificate to a client secret for the app when the client allows it.
 
   ```sh
   FNO_URL=<finance and operations URL> python3 scripts/fno-service-account.py \
