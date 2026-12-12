@@ -30,6 +30,8 @@ Integration duties carry Microsoft's suffixes and a "using services" name: `…I
 
 In Application Explorer: new privilege > *Data Entity Permissions* > the entity, Access Level, Integration Mode. [Entity security]
 
+**An entity's OData actions need their own grant.** Under the entity's permission in the privilege, add a method permission per action with Invoke (`AxSecurityDataEntityMethodPermission`, `<Grant><Invoke>Allow</Invoke></Grant>`). Without it a non-admin caller reads the entity but gets 403 "User is not authorized to invoke method <method> on view <View>" on the action (observed on a 10.0.46 dev environment); an administrator never sees it. Grant each action only in the privileges of roles meant to run it: a read-only action in View, writing actions in Maintain. `xpp-data-entities` section 5 has the call side.
+
 ## 3. Duties and roles
 
 - Your own duties and roles use your prefix. Extend standard ones with **duty and role extensions** (`AxSecurityDutyExtension`, `AxSecurityRoleExtension`), never by editing them (lint XPP015).
