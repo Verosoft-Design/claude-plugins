@@ -24,7 +24,7 @@ the tools that ship in PackagesLocalDirectory\bin. Each step is timed and prints
             ask for (a full one): 24.6 min in one run. Use it when a table, view, entity, menu item, form
             or security object changed.
             Module sync (--db-sync Module --modules <Module>) failed twice with pac 2.17.1: pac sends the
-            module list wrapped in JSON, Microsoft's sync tool gets -module "{Modules:[TAG]}", and its
+            module list wrapped in JSON, Microsoft's sync tool gets -module "{Modules:[MyModel]}", and its
             logger throws FormatException on the braces (pac exited 1 with DBSync FailedDependency after
             173 s, with the code already applied).
             Only the .NET Framework build of pac has `package deploy` (Learn); the dotnet-tool build

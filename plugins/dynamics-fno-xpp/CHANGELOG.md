@@ -23,6 +23,10 @@ Posting through F&O's standard journals, custom services and batch jobs reworked
 - **`xpp-security`**: Invoke grants for entity actions. **`fno-contract-tests`**: adapter rows for action grants, string comparisons, keyset paging and URL length.
 - `fno-ude`, `fno-contract-tests`, the plugin README and the repo README describe the new checks and the version. Examples in the reworked skills use generic names (`MyPostingService`, `MyEntity`).
 
+### Fixed
+
+- **`ude-provision.ps1`'s lanes-file check now works like `fno-service-account.py`'s.** It refuses a lanes file that git tracks, with that reason (before, it said the file wasn't ignored). When git can't read the repository (dubious ownership, a broken `.git`), it names git's own reason instead of saying the file isn't ignored. It takes the file's name literally: git read `ude-lanes[1].json` as a pattern, and so did PowerShell 7 on Linux and macOS, which expands wildcards in a native command's unquoted arguments. 4 tests.
+
 ## 0.3.0 — 2026-12-11
 
 The build, deploy, sync, SysTest, OData and UI loops, run on a real unified developer environment (UDE): 10.0.49, Finance template, no demo data, provisioned without test modules, driven over SSH from a Linux agent box. Two modules (a product and its SysTest module) were built on a 10.0.46 build VM. The figures below were measured there.

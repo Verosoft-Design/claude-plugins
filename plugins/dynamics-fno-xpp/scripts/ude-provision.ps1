@@ -27,8 +27,8 @@ Checks first, and changes nothing if one fails:
     (GET /licensing/tenantCapacity: entitled minus rated use). With pac or PowerShell you pass
     the available numbers from the Power Platform admin center: Licensing > Capacity add-ons >
     Summary (Dataverse) and the Finance and Operations page.
-  - lanes file: refuses a path inside a git work tree unless git ignores it, and an existing
-    file that isn't valid JSON.
+  - lanes file: refuses a path git tracks, or one inside a git work tree that git doesn't ignore
+    or can't read, and an existing file that isn't valid JSON.
 
 Dry run by default: it prints what it would do. Add -Apply to create environments.
 
@@ -146,7 +146,7 @@ module's -TimeoutInMinutes (its own default is a week). Default 300: the first r
 .PARAMETER LanesFile
 Where to record lane -> environment. Default: %LOCALAPPDATA%\fno-ude\ude-lanes.json. Entries for
 lanes not in this run are kept. It holds environment URLs and IDs, so the script refuses a path
-inside a git work tree unless git ignores it.
+git tracks, or one inside a git work tree that git doesn't ignore or can't read.
 
 .PARAMETER Apply
 Create environments and assign users. Without it, nothing is changed.
@@ -216,13 +216,26 @@ function Split-List([string[]]$Values) {
 function Invoke-Native([string]$Exe, [string[]]$Arguments) {
     $ErrorActionPreference = 'Continue'
     $out = & $Exe @Arguments 2>&1
-    $code = $LASTEXITCODE
+    return Split-NativeOutput $out $LASTEXITCODE
+}
+
+# Runs git from the work tree $Root on one path. PowerShell on Linux and macOS expands wildcards in a
+# native command's bare, variable or splatted arguments against the file system, so ude-lanes[1].json
+# would reach git as ude-lanes1.json when that file exists; it leaves a quoted argument as it is,
+# which is why the root and the path are quoted here.
+function Invoke-GitOnPath([string]$Root, [string[]]$Arguments, [string]$Path) {
+    $ErrorActionPreference = 'Continue'
+    $out = & git -C "$Root" @Arguments -- "$Path" 2>&1
+    return Split-NativeOutput $out $LASTEXITCODE
+}
+
+function Split-NativeOutput($Out, $Code) {
     $stdout = @(); $stderr = @()
-    foreach ($line in @($out)) {
+    foreach ($line in @($Out)) {
         if ($line -is [System.Management.Automation.ErrorRecord]) { $stderr += "$($line.Exception.Message)" }
         elseif ($null -ne $line) { $stdout += "$line" }
     }
-    return [pscustomobject]@{ Code = $code; Out = ($stdout -join "`n"); Err = ($stderr -join "`n") }
+    return [pscustomobject]@{ Code = $Code; Out = ($stdout -join "`n"); Err = ($stderr -join "`n") }
 }
 
 function Invoke-Pac([string[]]$PacArgs) {
@@ -447,7 +460,23 @@ if ($gitRoot) {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         Fail "the lanes file $LanesFile is inside the git work tree $gitRoot, and git isn't available to confirm it's ignored. Pass -LanesFile outside the repository."
     }
-    $ignored = Invoke-Native 'git' @('-C', $gitRoot, 'check-ignore', '-q', '--', $LanesFile)
+    # Both commands read their argument as a pathspec, where ude-lanes[1].json would match a tracked
+    # ude-lanes1.json. ls-files takes --literal-pathspecs. check-ignore refuses it, and looks at the
+    # index only to skip tracked files: with --no-index it matches the path itself against the ignore
+    # patterns (tracking is ls-files' answer). Both answer 0 or 1; anything else means git couldn't
+    # read the repository.
+    $tracked = Invoke-GitOnPath $gitRoot @('--literal-pathspecs', 'ls-files', '--error-unmatch') $LanesFile
+    $ignored = Invoke-GitOnPath $gitRoot @('check-ignore', '-q', '--no-index') $LanesFile
+    foreach ($answer in @($tracked, $ignored)) {
+        if ($answer.Code -ne 0 -and $answer.Code -ne 1) {
+            $reason = @("$($answer.Err)" -split "`n" | Where-Object { $_.Trim() }) | Select-Object -First 1
+            if (-not $reason) { $reason = "exit $($answer.Code)" }
+            Fail "the lanes file $LanesFile is inside the git work tree $gitRoot, and git couldn't answer for ${gitRoot}: $($reason.Trim()). Pass -LanesFile outside the repository, or fix what git reports."
+        }
+    }
+    if ($tracked.Code -eq 0) {
+        Fail "the lanes file $LanesFile is tracked by git in $gitRoot. It holds environment URLs and IDs: pass -LanesFile outside the repository, or untrack it (git rm --cached) and ignore it."
+    }
     if ($ignored.Code -ne 0) {
         Fail "the lanes file $LanesFile is inside the git work tree $gitRoot and isn't git-ignored. It holds environment URLs and IDs: pass -LanesFile outside the repository, or ignore it first."
     }
