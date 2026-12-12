@@ -26,7 +26,7 @@ class TAGWorkOrderDefaultsTest extends SysTestCase
     public void setUp()
     {
         super();
-        // shared arrange; every test method runs in its own transaction, rolled back afterwards
+        // shared arrange; each test method's writes are rolled back afterwards (AutoRollback, the default)
     }
 
     [SysTestMethod]
@@ -45,6 +45,12 @@ class TAGWorkOrderDefaultsTest extends SysTestCase
 - Methods are `public void`, carry `[SysTestMethod]` and are named `test…`. Several attributes on one method share **one** bracket: `[SysTestMethod, SysTestCheckInTest]`. Two bracket lines is a parse error.
 - **Expected exceptions are declared before the call:** `this.parmExceptionExpected(true, 'message');`. There is no `assertExpectedException`.
 - **Isolation:** each method's writes are rolled back. Don't use the obsolete `SysTestSuiteCompanyIsolate*` suites; use `[SysTestCaseDataDependency('usmf')]` or `changecompany` when a company matters. `[SysTestCaseAutomaticNumberSequences]` when the code draws numbers.
+- **Test behaviour that depends on transaction level 0 in a `TestTransactionMode::None` class.** That covers a runner's reply codes and its retry, a batch loop that records a failure and continues, and "nothing written" after a refusal: a catch-all sees the error, and `retry` runs, only outside a transaction (`xpp-conventions-classes`, Transactions). Learn describes the modes this way [Learn testing]:
+  - `AutoRollback`: "Default. Provides the best isolation. All transactions roll back by using SQL save points, and all database statements route to the main connection, including user connections. No data persists." Learn doesn't say at which `appl.ttsLevel()` the code under test runs, and it isn't measured here (a default test that asserts `appl.ttsLevel()` would settle it), so don't count on level 0 in a default test.
+  - `LegacyRollback`: "Wrap each test method in a ttsBegin and ttsAbort", so the code under test runs inside that transaction.
+  - `None`: "Only use for debugging. Provides no isolation." Nothing is rolled back.
+
+  Put the level-0 tests in a class with `[SysTestTransaction(TestTransactionMode::None)]`, give them their own test data (codes only the test uses), and delete what they write in `setUp` and `tearDown`. A product model's level-0 tests ran that way on a 10.0.46 dev environment (observed). For "refused with your message" alone, `parmExceptionExpected` works in a default test, but the test method ends at the exception, so "nothing written" can't be asserted after it there.
 - **ATL arrange:** `AtlDataRootNode data = AtlDataRootNode::construct();` then `CustTable customer = data.cust().customers().default().record();`. Forgetting `.record()` is a type error. `default()` reuses demo data, `createDefault()` makes a new record, and transactions only have `createDefault()`. ATL doesn't cover your own tables.
 - **No mocking framework:** isolate dependencies behind a small class or interface you can swap.
 
@@ -58,3 +64,7 @@ class TAGWorkOrderDefaultsTest extends SysTestCase
 Without a VM run, say so: "test written and lint-clean; not compiled; not run".
 
 Evidence to quote: the class and method names, the red run's failure message, the green run's totals.
+
+## References
+
+- [Learn testing] Testing and validations (test isolation, `TestTransactionMode`; read 2026-12-12): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/perf-test/testing-validation

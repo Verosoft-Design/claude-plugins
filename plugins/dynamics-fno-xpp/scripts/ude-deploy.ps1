@@ -24,7 +24,7 @@ the tools that ship in PackagesLocalDirectory\bin. Each step is timed and prints
             ask for (a full one): 24.6 min in one run. Use it when a table, view, entity, menu item, form
             or security object changed.
             Module sync (--db-sync Module --modules <Module>) failed twice with pac 2.17.1: pac sends the
-            module list wrapped in JSON, Microsoft's sync tool gets -module "{Modules:[TAG]}", and its
+            module list wrapped in JSON, Microsoft's sync tool gets -module "{Modules:[MyModel]}", and its
             logger throws FormatException on the braces (pac exited 1 with DBSync FailedDependency after
             173 s, with the code already applied).
             Only the .NET Framework build of pac has `package deploy` (Learn); the dotnet-tool build
@@ -62,7 +62,8 @@ Lanes share the build VM, so:
   package a module under one lock (only one lane at a time), or pass the lane's own -PackagesRoot. It
   prints when each module's DLL was written, so a stale or foreign build shows.
 - The managed identity is System Administrator in every lane's UDE, so "one UDE per lane" is a
-  convention: always pass the lane's own -Environment.
+  convention: always pass the lane's own -Environment, or pass -LanesFile, and the script deploys
+  only to the environment the lanes file records for the lane.
 
 It reads PackagesLocalDirectory and writes only under -WorkDir, except that New-XppRuntimePackage
 creates an empty AdditionalFiles folder in each module's folder. It empties -WorkDir first, and
@@ -75,16 +76,33 @@ keeps the artifacts compatible with higher runtime versions; don't deploy a buil
 newer than the environment's. (Measured: modules built on 10.0.46 deployed to and ran on a 10.0.49 UDE.)
 
 Exit codes: 0 deployed (or packaged, with -PackageOnly); 1 a step failed, timed out, or the
-environment stayed busy; 2 bad arguments or a missing tool. PowerShell's own parameter errors (a
+environment stayed busy; 2 bad arguments, a missing tool, or an environment the lanes file doesn't
+record for the lane. PowerShell's own parameter errors (a
 missing -Modules, an unknown -Mode) exit 1: run it with -NonInteractive so a missing parameter never
 waits for input.
 
 .PARAMETER Modules
-The modules to deploy (e.g. TAG,TAGTest). Each must be built in PackagesLocalDirectory.
+The modules to deploy (e.g. MyModel,MyModelTest). Each must be built in PackagesLocalDirectory.
 
 .PARAMETER Environment
 The lane's own UDE: its Dataverse URL (https://<org>.crm.dynamics.com/) or environment ID. Required
-unless -PackageOnly.
+unless -PackageOnly, or -LanesFile records it.
+
+.PARAMETER LanesFile
+Optional: a lanes file as ude-provision.ps1 writes it (lane -> environment name, environmentId, url,
+fnoUrl, status). ude-provision.ps1 writes it under the account that ran it, in
+%LOCALAPPDATA%\fno-ude\ude-lanes.json there. When the lane deploys as another Windows account, the
+admin copies that lane's entry alone into a file the lane's account can read, and the lane passes
+that file's full path. With it, the script deploys only to the environment the file records for
+-Lane: -Environment must be that entry's Dataverse URL (url, compared without case or a trailing
+slash) or its environment ID (environmentId), and when -Environment is left out the entry's url is
+used. The entry's status is printed. A missing file, one that can't be read or isn't valid JSON, a
+lane it doesn't have, or another environment stops the run (exit 2) before anything is packaged or
+pac is called. Ignored with -PackageOnly. Without -LanesFile, nothing is checked.
+
+.PARAMETER Lane
+The lane's name in -LanesFile. Default: the work folder's name, as in the profile name. Only with
+-LanesFile: alone, it stops the run (exit 2).
 
 .PARAMETER WorkDir
 A new, empty or earlier work folder of this script, one per lane: <drive>:\fno-ude\<lane>. Emptied
@@ -128,13 +146,21 @@ Package Deployer fails on an empty one ("Value cannot be null. Parameter name: v
 Default: the file version of ModelUtil.exe in PackagesLocalDirectory\bin, e.g. 7.0.7778.29 on 10.0.46.
 
 .EXAMPLE
-powershell -NoProfile -NonInteractive -File ude-deploy.ps1 -Modules TAG,TAGTest `
+powershell -NoProfile -NonInteractive -File ude-deploy.ps1 -Modules MyModel,MyModelTest `
   -Environment https://<org>.crm.dynamics.com/ -WorkDir <drive>:\fno-ude\<lane> -Pac <drive>:\fno-ude\tools\pac\tools\pac.exe
+
+.EXAMPLE
+powershell -NoProfile -NonInteractive -File ude-deploy.ps1 -Modules MyModel -WorkDir <drive>:\fno-ude\<lane> `
+  -LanesFile C:\Users\<lane account>\AppData\Local\fno-ude\ude-lanes.json -Pac <drive>:\fno-ude\tools\pac\tools\pac.exe
+(A full path: $env:LOCALAPPDATA expands only when the shell that starts powershell is PowerShell,
+not over SSH into cmd.exe.)
 #>
 param(
     [Parameter(Mandatory = $true)][string[]]$Modules,
     [string]$Environment,
     [Parameter(Mandatory = $true)][string]$WorkDir,
+    [string]$LanesFile,
+    [string]$Lane,
     [string]$PackagesRoot,
     [string]$Pac = 'pac',
     [ValidateSet('ManagedIdentity', 'Profile')][string]$Auth = 'ManagedIdentity',
@@ -220,7 +246,35 @@ function Fail-Deploy([string]$Message) {
 if (-not $Modules) { Fail 'no -Modules' 2 }
 foreach ($m in $Modules) { if ($m -notmatch '^[A-Za-z][A-Za-z0-9_]*$') { Fail "bad module name '$m'" 2 } }
 if ($PackageOnly -and $DeployOnly) { Fail '-PackageOnly and -DeployOnly exclude each other' 2 }
-if (-not $PackageOnly -and -not $Environment) { Fail '-Environment is required unless -PackageOnly' 2 }
+# The lane: its folder name names the pac profile, and its entry in -LanesFile names its environment.
+$folderLane = (Split-Path -Leaf $WorkDir.TrimEnd('\', '/')) -replace '[^A-Za-z0-9_-]', '-'
+if ($Lane -and -not $LanesFile) { Fail '-Lane names a lane in -LanesFile: pass -LanesFile too' 2 }
+if ($LanesFile -and -not $PackageOnly) {
+    if (-not $Lane) { $Lane = $folderLane }
+    if (-not (Test-Path -LiteralPath $LanesFile -PathType Leaf)) { Fail "the lanes file '$LanesFile' doesn't exist" 2 }
+    $recorded = $null
+    $lanesText = $null
+    try { $lanesText = Get-Content -LiteralPath $LanesFile -Raw -ErrorAction Stop } catch { Fail "the lanes file '$LanesFile' can't be read: $($_.Exception.Message)" 2 }
+    try { $recorded = $lanesText | ConvertFrom-Json -ErrorAction Stop } catch { Fail "the lanes file '$LanesFile' isn't valid JSON" 2 }
+    $entry = $null
+    if ($recorded) { $entry = @($recorded.PSObject.Properties | Where-Object { $_.Name -eq $Lane }) | Select-Object -First 1 }
+    if (-not $entry) { Fail "the lanes file '$LanesFile' has no lane '$Lane': pass -Lane with the lane's name there" 2 }
+    $recordedUrl = "$($entry.Value.url)".Trim(); $recordedId = "$($entry.Value.environmentId)".Trim()
+    if (-not $Environment) {
+        if (-not $recordedUrl) { Fail "the lanes file records no URL for lane $Lane (status: $($entry.Value.status)): fix its entry, or pass -Environment" 2 }
+        $Environment = $recordedUrl
+    } else {
+        $given = $Environment.Trim().TrimEnd('/')
+        $same = ($recordedUrl -and $given -ieq $recordedUrl.TrimEnd('/')) -or ($recordedId -and $given -ieq $recordedId)
+        if (-not $same) {
+            Fail ("-Environment $Environment isn't lane $Lane's environment: the lanes file records " +
+                "$(if ($recordedUrl) { $recordedUrl } else { 'no URL' }) ($(if ($recordedId) { $recordedId } else { 'no ID' })). Deploy only to the lane's own UDE") 2
+        }
+    }
+    $recordedStatus = "$($entry.Value.status)".Trim()
+    Write-Output "lane ${Lane}: $Environment, as the lanes file records (status: $(if ($recordedStatus) { $recordedStatus } else { 'none recorded' }))"
+}
+if (-not $PackageOnly -and -not $Environment) { Fail '-Environment is required unless -PackageOnly (or pass -LanesFile)' 2 }
 if ($Environment -and $Environment -notmatch '^(https://[A-Za-z0-9.-]+/?|[0-9a-fA-F-]{36})$') {
     Fail '-Environment must be an https URL or an environment ID' 2
 }
@@ -228,9 +282,8 @@ if (-not $Version) { $Version = '1.0.' + (Get-Date).ToString('yyMMdd') + '.' + [
 if ($Version -notmatch '^\d+\.\d+\.\d+\.\d+$') { Fail '-Version must have four numeric parts' 2 }
 if (-not $PSBoundParameters.ContainsKey('TimeoutMinutes')) { $TimeoutMinutes = $(if ($Mode -eq 'Erp') { 20 } else { 60 }) }
 if ($TimeoutMinutes -le 0) { Fail '-TimeoutMinutes must be more than 0' 2 }
-$lane = (Split-Path -Leaf $WorkDir.TrimEnd('\', '/')) -replace '[^A-Za-z0-9_-]', '-'
 if ($Auth -eq 'ManagedIdentity') {
-    if (-not $ProfileName) { $ProfileName = "ude-deploy-mi-$lane" }
+    if (-not $ProfileName) { $ProfileName = "ude-deploy-mi-$folderLane" }
     if ($ProfileName -notlike 'ude-deploy-mi-*') { Fail "-Auth ManagedIdentity deletes and creates its profile, so its name must start with ude-deploy-mi- (got '$ProfileName')" 2 }
 } elseif (-not $ProfileName) {
     Fail '-Auth Profile needs -ProfileName: the pac profile to select' 2

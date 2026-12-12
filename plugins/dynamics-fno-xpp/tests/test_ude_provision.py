@@ -23,6 +23,7 @@ import tempfile
 import threading
 import unittest
 import urllib.parse
+from unittest.mock import patch
 
 from fixtures import SCRIPTS, write
 
@@ -324,6 +325,69 @@ class UdeProvisionTests(unittest.TestCase):
         r, out = self.run_ps('-Apply', tool='pac')
         self.assertEqual(r.returncode, 2, out)
         self.assertTrue(self.lane_entry()['status'].startswith('URL unknown'), out)
+
+    # -- a lanes file inside a git work tree (dry runs: nothing is created) -----------------------
+
+    def git(self, *args):
+        subprocess.run(['git', *args], cwd=self.root, check=True, capture_output=True, text=True)
+
+    @unittest.skipUnless(shutil.which('git'), 'git not found')
+    def test_a_lanes_file_inside_a_work_tree_must_be_ignored(self):
+        self.git('init', '-q')
+        r, out = self.run_ps()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("isn't git-ignored", out)
+        write(self.root / '.gitignore', '*.json\n')
+        r, out = self.run_ps()
+        self.assertEqual(r.returncode, 0, out)
+
+    @unittest.skipUnless(shutil.which('git'), 'git not found')
+    def test_a_tracked_lanes_file_is_refused_even_when_a_pattern_ignores_it(self):
+        self.git('init', '-q')
+        write(self.lanes, '{}')
+        self.git('add', 'lanes/ude-lanes.json')
+        write(self.root / '.gitignore', '*.json\n')
+        r, out = self.run_ps()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn('tracked by git', out)
+        self.assertIn('the history keeps them', out)
+        self.assertIn('git rm --cached', out)
+
+    @unittest.skipUnless(shutil.which('git'), 'git not found')
+    def test_a_lanes_file_name_git_could_read_as_a_wildcard_is_taken_literally(self):
+        # ude-lanes[1].json would match a tracked ude-lanes1.json as a pathspec pattern.
+        self.git('init', '-q')
+        write(self.root / 'lanes' / 'ude-lanes1.json', '{}')
+        self.git('add', 'lanes/ude-lanes1.json')
+        write(self.root / '.gitignore', '*.json\n')
+        self.lanes = self.root / 'lanes' / 'ude-lanes[1].json'
+        r, out = self.run_ps()
+        self.assertEqual(r.returncode, 0, out)
+        self.assertNotIn('tracked by git', out)
+
+    @unittest.skipUnless(shutil.which('git'), 'git not found')
+    def test_git_that_cannot_read_the_repository_is_named_as_the_reason(self):
+        self.git('init', '-q')
+        write(self.root / '.gitignore', '*.json\n')
+        r, out = self.run_ps()
+        self.assertEqual(r.returncode, 0, 'ignored, while git can read the repository: ' + out)
+        with self.subTest("a repository git takes for another user's"):
+            with patch.dict(self.env, {'GIT_TEST_ASSUME_DIFFERENT_OWNER': '1'}):
+                if subprocess.run(['git', '-C', str(self.root), 'status'], capture_output=True, env=self.env).returncode != 128:
+                    self.skipTest("this git doesn't simulate another owner")
+                r, out = self.run_ps()
+            self.assertEqual(r.returncode, 1, out)
+            self.assertIn("git couldn't answer", out)
+            self.assertIn('dubious ownership', out)
+            self.assertNotIn("isn't git-ignored", out)
+        with self.subTest('a broken .git'):
+            shutil.rmtree(self.root / '.git')
+            write(self.root / '.git', 'gitdir: ' + str(self.root / 'gone') + '\n')
+            r, out = self.run_ps()
+            self.assertEqual(r.returncode, 1, out)
+            self.assertIn("git couldn't answer", out)
+            self.assertIn('not a git repository', out)
+            self.assertNotIn("isn't git-ignored", out)
 
 
 # -- -Tool Api: a local stand-in for the Power Platform admin API and the Power Platform API -----
