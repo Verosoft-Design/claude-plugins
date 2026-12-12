@@ -6,7 +6,7 @@ argument-hint: "[operation to run in batch]"
 
 # Batch jobs with SysOperation
 
-Use the **SysOperation** framework for new background work. It builds the parameter dialog from a data contract and runs the same operation interactively or on the batch server. Process automation registers `SysOperationServiceController` jobs; it doesn't support `RunBaseBatch`. [Run process] Keep `RunBaseBatch` only when you extend an existing RunBase job; Learn's *Create a batch class* page still shows it. [Batch class]
+Use the **SysOperation** framework for new background work. It builds the parameter dialog from a data contract and runs the same operation interactively or on the batch server. Process automation's list of work takes `SysOperationServiceController` classes: an older `RunBaseBatch` process "can't be returned through the list", and Learn recommends converting it, or wrapping it in a class that inherits from `SysOperationServiceController`. [Run process] Keep `RunBaseBatch` only when you extend an existing RunBase job; Learn's *Create a batch class* page still shows it. [Batch class]
 
 ## 1. The three classes
 
@@ -74,7 +74,7 @@ A run fails part way, the batch server restarts, a retry starts it again: each m
 
 - **One transaction per unit of work** (an order, a journal, a bundle of rows), never one around the whole run. X++ commits only when the outermost `ttscommit` returns the level to zero, and a `throw` rolls back the entire transaction [Transactions], so one long transaction loses the whole run to one failure. It also keeps every row it wrote locked until it ends: SQL Server's guidance is "to keep transactions as short as possible". [SQL locking]
 - **Record progress on the unit**, in the same transaction as its work: a status, a processed date, or a row in a staging table. The query that selects the work skips what is done, so a restart or a retry doesn't do it twice.
-- **A failed unit doesn't stop the run.** The loop sits at transaction level 0, outside each unit's transaction: catch there, record the unit's error text on the unit (in its own short transaction), continue with the next, and report the count at the end. Retry a `DuplicateKeyException` there too, at level 0 (`xpp-conventions-classes`, Transactions).
+- **A failed unit doesn't stop the run.** The loop sits at transaction level 0, outside each unit's transaction: catch there, record the unit's error text on the unit (in its own short transaction), continue with the next, and report the count at the end. Retry a `DuplicateKeyException` there, at level 0, and rethrow it when the loop itself runs inside a transaction (`xpp-conventions-classes`, Transactions).
 
 ```xpp
 while select RecId from order
@@ -87,6 +87,19 @@ while select RecId from order
         ttsbegin;
         MyOrderClose::run(order.RecId);           // the work and the progress mark, together
         ttscommit;
+    }
+    catch (Exception::DuplicateKeyException)
+    {
+        if (appl.ttsLevel() != 0)
+        {
+            throw Exception::DuplicateKeyException;      // called inside a transaction: the caller decides
+        }
+        if (xSession::currentRetryCount() < MaxRetries)
+        {
+            retry;                                    // the unit rolled back: run it again
+        }
+        MyOrderClose::recordError(order.RecId, infologStart);
+        failed++;
     }
     catch
     {
@@ -155,7 +168,7 @@ A BC job queue entry runs a codeunit or report on a schedule. In F&O: the codeun
 
 ## 10. Verify
 
-`xpp-write-test` for the service method (call it directly with a contract; no batch server needed): a unit that fails is recorded and the others finish; a second run does nothing new; the set-based write produced the same rows as the per-row path. Then build and run it from the menu item in the UI loop. The build, SysTest and UI loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); a batch run on the batch server hasn't been run.
+`xpp-write-test` for the service method (call it directly with a contract; no batch server needed): a unit that fails is recorded and the others finish (a level-0 test: `TestTransactionMode::None`, `xpp-write-test` Isolation); a second run does nothing new; the set-based write produced the same rows as the per-row path. Then build and run it from the menu item in the UI loop. The build, SysTest and UI loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); a batch run on the batch server hasn't been run.
 
 ## References (read 2026-12-10; scheduling, restarts and set-based operations 2026-12-12)
 

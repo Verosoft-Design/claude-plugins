@@ -89,16 +89,20 @@ The lane's own UDE: its Dataverse URL (https://<org>.crm.dynamics.com/) or envir
 unless -PackageOnly, or -LanesFile records it.
 
 .PARAMETER LanesFile
-Optional: the lanes file ude-provision.ps1 writes (lane -> environment name, environmentId, url,
-fnoUrl), by default %LOCALAPPDATA%\fno-ude\ude-lanes.json. With it, the script deploys only to the
-environment the file records for -Lane: -Environment must be that entry's Dataverse URL (url, compared
-without case or a trailing slash) or its environment ID (environmentId), and when -Environment is left
-out the entry's url is used. A missing or unreadable file, a lane it doesn't have, or another
-environment stops the run (exit 2) before anything is packaged or pac is called. Ignored with
--PackageOnly. Without -LanesFile, nothing is checked.
+Optional: a lanes file as ude-provision.ps1 writes it (lane -> environment name, environmentId, url,
+fnoUrl, status). ude-provision.ps1 writes it under the account that ran it, in
+%LOCALAPPDATA%\fno-ude\ude-lanes.json there. When the lane deploys as another Windows account, the
+admin copies that lane's entry alone into a file the lane's account can read, and the lane passes
+that file's full path. With it, the script deploys only to the environment the file records for
+-Lane: -Environment must be that entry's Dataverse URL (url, compared without case or a trailing
+slash) or its environment ID (environmentId), and when -Environment is left out the entry's url is
+used. The entry's status is printed. A missing file, one that can't be read or isn't valid JSON, a
+lane it doesn't have, or another environment stops the run (exit 2) before anything is packaged or
+pac is called. Ignored with -PackageOnly. Without -LanesFile, nothing is checked.
 
 .PARAMETER Lane
-The lane's name in -LanesFile. Default: the work folder's name, as in the profile name.
+The lane's name in -LanesFile. Default: the work folder's name, as in the profile name. Only with
+-LanesFile: alone, it stops the run (exit 2).
 
 .PARAMETER WorkDir
 A new, empty or earlier work folder of this script, one per lane: <drive>:\fno-ude\<lane>. Emptied
@@ -147,7 +151,9 @@ powershell -NoProfile -NonInteractive -File ude-deploy.ps1 -Modules MyModel,MyMo
 
 .EXAMPLE
 powershell -NoProfile -NonInteractive -File ude-deploy.ps1 -Modules MyModel -WorkDir <drive>:\fno-ude\<lane> `
-  -LanesFile $env:LOCALAPPDATA\fno-ude\ude-lanes.json -Pac <drive>:\fno-ude\tools\pac\tools\pac.exe
+  -LanesFile C:\Users\<lane account>\AppData\Local\fno-ude\ude-lanes.json -Pac <drive>:\fno-ude\tools\pac\tools\pac.exe
+(A full path: $env:LOCALAPPDATA expands only when the shell that starts powershell is PowerShell,
+not over SSH into cmd.exe.)
 #>
 param(
     [Parameter(Mandatory = $true)][string[]]$Modules,
@@ -242,11 +248,14 @@ foreach ($m in $Modules) { if ($m -notmatch '^[A-Za-z][A-Za-z0-9_]*$') { Fail "b
 if ($PackageOnly -and $DeployOnly) { Fail '-PackageOnly and -DeployOnly exclude each other' 2 }
 # The lane: its folder name names the pac profile, and its entry in -LanesFile names its environment.
 $folderLane = (Split-Path -Leaf $WorkDir.TrimEnd('\', '/')) -replace '[^A-Za-z0-9_-]', '-'
+if ($Lane -and -not $LanesFile) { Fail '-Lane names a lane in -LanesFile: pass -LanesFile too' 2 }
 if ($LanesFile -and -not $PackageOnly) {
     if (-not $Lane) { $Lane = $folderLane }
     if (-not (Test-Path -LiteralPath $LanesFile -PathType Leaf)) { Fail "the lanes file '$LanesFile' doesn't exist" 2 }
     $recorded = $null
-    try { $recorded = Get-Content -LiteralPath $LanesFile -Raw | ConvertFrom-Json } catch { Fail "the lanes file '$LanesFile' isn't valid JSON" 2 }
+    $lanesText = $null
+    try { $lanesText = Get-Content -LiteralPath $LanesFile -Raw -ErrorAction Stop } catch { Fail "the lanes file '$LanesFile' can't be read: $($_.Exception.Message)" 2 }
+    try { $recorded = $lanesText | ConvertFrom-Json -ErrorAction Stop } catch { Fail "the lanes file '$LanesFile' isn't valid JSON" 2 }
     $entry = $null
     if ($recorded) { $entry = @($recorded.PSObject.Properties | Where-Object { $_.Name -eq $Lane }) | Select-Object -First 1 }
     if (-not $entry) { Fail "the lanes file '$LanesFile' has no lane '$Lane': pass -Lane with the lane's name there" 2 }
@@ -262,7 +271,8 @@ if ($LanesFile -and -not $PackageOnly) {
                 "$(if ($recordedUrl) { $recordedUrl } else { 'no URL' }) ($(if ($recordedId) { $recordedId } else { 'no ID' })). Deploy only to the lane's own UDE") 2
         }
     }
-    Write-Output "lane ${Lane}: $Environment, as the lanes file records"
+    $recordedStatus = "$($entry.Value.status)".Trim()
+    Write-Output "lane ${Lane}: $Environment, as the lanes file records (status: $(if ($recordedStatus) { $recordedStatus } else { 'none recorded' }))"
 }
 if (-not $PackageOnly -and -not $Environment) { Fail '-Environment is required unless -PackageOnly (or pass -LanesFile)' 2 }
 if ($Environment -and $Environment -notmatch '^(https://[A-Za-z0-9.-]+/?|[0-9a-fA-F-]{36})$') {

@@ -37,6 +37,7 @@ argument-hint: "[AL object, feature or folder to port]"
 | Entitlement | licence mapping of roles (security governance) | `xpp-security` | |
 | No. Series + setup field | number sequence reference on your parameters table | `xpp-number-sequences` | |
 | Job queue entry | SysOperation controller + batch job recurrence | `xpp-batch-jobs` | mark retryable only if safe to rerun |
+| Gen./Item/Job Journal Line + posting codeunits (`Gen. Jnl.-Post Line`, `Item Jnl.-Post Line`, `Job Jnl.-Post Line`) | F&O journals (general, inventory movement, project) posted by `LedgerJournalCheckPost` / `InventJournalCheckPost`, never ledger, inventory or project transactions written directly | `xpp-journal-posting` | journal names replace templates and batches; dimensions through the facades |
 | Enum / Option | base enum (`AxEnum`), extensible only if others must add values | `xpp-conventions-enums` | **wire values**: OData sends the member *name*; F&O sends the enum element *name*. Name F&O elements exactly like BC's `$metadata` members. BC's `_xHHHH_` escapes (`Work_x0020_Order`) work as X++ enum value names, and that name is the wire value both ways (measured on 10.0.46). In `$filter`, F&O needs the qualified literal (`fno-contract-tests`) |
 | Enum `Caption` | enum value label | `xpp-labels` | |
 | Page / page extension | form with a pattern / form extension | `xpp-conventions-forms` | |

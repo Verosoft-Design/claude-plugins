@@ -70,13 +70,13 @@ public final class MyOrderService
 
 ## 4. The runner: company, transaction, retry, errors
 
-An operation is an **outermost runner**: nothing calls it from inside a transaction, so it is where the company is chosen, the transaction begins and a retry can happen. Put that in one class, `MyServiceRunner`, and give every operation the same behaviour.
+When F&O calls an operation, nothing is around it: it runs at transaction level 0, the **outermost runner** (observed on a 10.0.46 dev environment: over HTTP, the runner's catch-all answered refusals such as an unknown company in `return_value`, which a catch can do only outside a transaction), so it is where the company is chosen, the transaction begins and a retry can happen. Put that in one class, `MyServiceRunner`, and give every operation the same behaviour. X++ code can still call the runner inside its own transaction (a default SysTest does: `xpp-write-test`); there the runner rethrows, as below, and the caller's level-0 code decides.
 
 - **Company.** The operation runs in the **caller's default company**, and the URL can't change it: `?cmp=` and `?company=` are ignored (measured on 10.0.46). If the operation is company-specific, take the company as a parameter (a `dataAreaId`, case-insensitive) and run the work inside `changecompany(company) { … }`.
   - Answer an unknown company the way the reference API does (for example "Company zz9 doesn't exist." in the error field).
-  - **Check the caller's role in that company before switching.** `changecompany` alone lets any caller pick any company. The check: the user holds an enabled role that grants the operation's privilege (`SecurityUserRole`, the role's privileges in `SecurityRolePrivilegeExplodedGraph`), assigned for all companies or for this one (`SecurityUserRoleCondition`, *Assign organizations*). Answer "You have no role in company <company>." when it fails.
+  - **Check the caller's role in that company before switching.** Whether F&O itself would refuse `changecompany` into a company the caller's roles don't cover is untested; the check is defence in depth, and it works: with it, a caller whose role was assigned to one company got "You have no role in company <company>." for another (observed on a 10.0.46 dev environment). The check: the user holds an enabled role that grants the operation's privilege (`SecurityUserRole`, the role's privileges in `SecurityRolePrivilegeExplodedGraph`), assigned for all companies or for this one (`SecurityUserRoleCondition`, *Assign organizations*). Answer "You have no role in company <company>." when it fails.
 - **One transaction.** The work runs between one `ttsbegin` and `ttscommit`, so a refusal rolls back all of it. Standard journals posted from the work post inside it too (`xpp-journal-posting`).
-- **Retry a duplicate key, here and only here.** X++ catches `DuplicateKeyException` and `UpdateConflict` only at transaction level 0, and `retry` runs the whole `try` block again (`xpp-conventions-classes`, Transactions). Two calls that take the same "last + 1" key collide; the runner retries the loser up to a limit (`xSession::currentRetryCount()`), so it takes the next key instead of failing. **Don't retry an operation that commits more than one transaction** (a batch of documents each committed alone): its committed parts would run again. Answer it with a code.
+- **Retry a duplicate key, here and only here.** Inside a transaction, only a catch that names `DuplicateKeyException` or `UpdateConflict` sees them; every other exception skips the catches inside it. Retry them only at level 0, where the whole transaction has rolled back, and rethrow them when `appl.ttsLevel() != 0`. `retry` runs the whole `try` block again [Exceptions] (`xpp-conventions-classes`, Transactions). Two calls that take the same "last + 1" key collide; the runner retries the loser up to a limit (`xSession::currentRetryCount()`), so it takes the next key instead of failing. **Don't retry an operation that commits more than one transaction** (a batch of documents each committed alone): its committed parts would run again. Answer it with a code.
 - **Errors become a reply code.** Catch at level 0, after the transaction rolled back, and answer with a machine-readable code plus the text: `DuplicateKey`, `UpdateConflict`, `Deadlock`, your own codes (`NotFound`, `Changed` for a stale ETag), else `Error`. The client maps them: an update conflict or deadlock is worth a retry, a refusal isn't.
 - **The error text is the infolog**, collected since the call started (`infologLine()` before, the lines after), every level: a duplicate key's text reached the infolog at Info level (observed on a 10.0.46 dev environment). Fall back to the innermost CLR message, then to the exception's name, so the text is never empty.
 
@@ -97,7 +97,11 @@ public static MyServiceResponse run(DataAreaId _company, str _privilege, MyServi
     }
     catch (Exception::DuplicateKeyException)
     {
-        if (appl.ttsLevel() == 0 && xSession::currentRetryCount() < MyServiceRunner::MaxRetries)   // Learn's example stops at 5
+        if (appl.ttsLevel() != 0)
+        {
+            throw Exception::DuplicateKeyException;   // inside a caller's transaction: its level-0 code decides
+        }
+        if (xSession::currentRetryCount() < MyServiceRunner::MaxRetries)   // Learn's example stops at 5
         {
             retry;
         }
@@ -105,6 +109,10 @@ public static MyServiceResponse run(DataAreaId _company, str _privilege, MyServi
     }
     catch (Exception::UpdateConflict)
     {
+        if (appl.ttsLevel() != 0)
+        {
+            throw Exception::UpdateConflict;
+        }
         response = MyServiceResponse::failed('UpdateConflict', MyServiceRunner::infologText(infologStart));
     }
     catch (Exception::Deadlock)
@@ -165,7 +173,7 @@ Call JSON operations with `POST` and a JSON body. Learn shows the URL but not th
 ## 9. Limits and verification
 
 - Service protection limits return HTTP 429 with `Retry-After`; clients must back off. [Limits]
-- SysTests call the work class and the runner directly: an unknown company, a company the user has no role in, a refusal rolled back with its code and text, a duplicate key retried (and not retried for an operation that commits in parts) (`xpp-write-test`).
+- SysTests call the work class and the runner directly: an unknown company, a company the user has no role in, a refusal rolled back with its code and text, a duplicate key retried (and not retried for an operation that commits in parts). The runner's codes and retry happen only at level 0, so those tests need `TestTransactionMode::None` (`xpp-write-test`, Isolation).
 - Build, recycle the AOS, call the operation as the integration user, check the response against the contract (`fno-contract-tests`). The operation answers 12 s after the recycle; it doesn't wait for OData's `$metadata`. Build, recycle and the call are verified on a 10.0.46 dev VM (`xpp-build`); on a 10.0.49 UDE, deploying with `ude-deploy.ps1` and calling an operation (0.35 s) are verified too (`fno-ude`).
 
 ## References (read 2026-12-10; runner checked 2026-12-12)

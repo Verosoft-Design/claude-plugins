@@ -18,7 +18,10 @@ called) when the file, or the file a link points to:
 - can be read or written by other users (any group or other permission bit; not checked on Windows,
   where the file's ACL decides);
 - is tracked by git, or sits in a git work tree without git ignoring it, or in a work tree where git
-  isn't there to ask.
+  isn't there to ask or can't read the repository (the message gives git's own reason). The file's
+  name is taken literally: app[1].json is not a pattern.
+On WSL, keep the file in the Linux file system: under a Windows drive (/mnt/c) modes come from Windows
+permissions unless the drive is mounted with metadata, and chmod 600 may not hold.
 Nothing from it is printed; the app is named by --app-name or the file's displayName. Tokens stay
 in memory. The F&O URL may come from FNO_URL instead of --url.
 
@@ -78,17 +81,29 @@ def credentials_file_problem(path, posix=(os.name == 'posix')):
         mode = os.stat(real).st_mode & 0o777
         if mode & 0o077:
             return (f'the credentials file {real} can be read or written by other users (mode {mode:o}): '
-                    f'chmod 600 it, and keep it outside any repository')
+                    f'chmod 600 it, and keep it outside any repository. On WSL, keep it in the Linux file system: '
+                    f'a Windows drive such as /mnt/c shows modes from Windows permissions unless mounted with metadata')
     root = git_root(real)
     if root is None:
         return None
     rel = os.path.relpath(real, root)
+    # Both commands read their argument as a pathspec, where app[1].json would match a tracked app1.json.
+    # ls-files takes --literal-pathspecs. check-ignore refuses it, and looks at the index only to skip
+    # tracked files: with --no-index it matches the path itself against the ignore patterns (tracking is
+    # ls-files' answer). Both answer 0 or 1; anything else means git couldn't read the repository.
     try:
-        tracked = subprocess.run([GIT, '-C', root, 'ls-files', '--error-unmatch', '--', rel], capture_output=True, text=True)
-        ignored = subprocess.run([GIT, '-C', root, 'check-ignore', '-q', '--', rel], capture_output=True, text=True)
+        tracked = subprocess.run([GIT, '--literal-pathspecs', '-C', root, 'ls-files', '--error-unmatch', '--', rel],
+                                 capture_output=True, text=True)
+        ignored = subprocess.run([GIT, '-C', root, 'check-ignore', '-q', '--no-index', '--', rel],
+                                 capture_output=True, text=True)
     except OSError:
         return (f"the credentials file {real} is inside the git work tree {root}, and git isn't available to "
                 f'confirm it is ignored: move it outside the repository')
+    for answer in (tracked, ignored):
+        if answer.returncode not in (0, 1):
+            reason = next((line for line in answer.stderr.splitlines() if line.strip()), f'exit {answer.returncode}')
+            return (f"the credentials file {real} is inside the git work tree {root}, and git couldn't answer for "
+                    f'{root}: {reason.strip()}. Move the file outside the repository, or fix what git reports')
     if tracked.returncode == 0:
         return (f'the credentials file {real} is tracked by git in {root}: move it outside the repository, '
                 f'`git rm --cached` it, and replace the secret it holds, which the history keeps')

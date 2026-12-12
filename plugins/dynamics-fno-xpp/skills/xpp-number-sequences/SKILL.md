@@ -63,9 +63,9 @@ Not on Learn. This registration and load built and ran on a 10.0.46 dev environm
 
 ## 3. Who may set a sequence up
 
-**Setup runs with an administrator's rights; writes run with the caller's own.** Loading reference types and creating a company's number sequence scope write tables shared by every company, and F&O's own code for them bypasses table permissions (`NumberSeqApplicationModule.load`, `NumberSeqApplicationModule::initializeNumberSequenceReference`). Keep both in setup: the parameters form, the setup data load, an admin's action.
+**The decision: a write path that finds its company's reference without a sequence sets one up, with the caller's own rights; when the company's number sequence scope is missing, it refuses with a message that names the parameters form.** Only setup runs with an administrator's rights. Loading reference types and creating a company's number sequence scope write tables shared by every company, and F&O's own code for them bypasses table permissions (`NumberSeqApplicationModule.load`, `NumberSeqApplicationModule::initializeNumberSequenceReference`). Keep both in setup: the parameters form, the setup data load, an admin's action.
 
-- A write path an integration user runs may set up only the company's number sequence and give the reference its sequence: the AOS checked table permissions on `NumberSequenceScope` and `NumberSequenceDatatype`, not on `NumberSequenceTable` and `NumberSequenceReference`, and a user holding only an integration role did that much (observed on a 10.0.46 dev environment). When the scope is missing, refuse with a message that names the parameters form.
+- A write path an integration user runs may set up only the company's number sequence and give the reference its sequence: the AOS checked table permissions on `NumberSequenceScope` and `NumberSequenceDatatype`, not on `NumberSequenceTable` and `NumberSequenceReference`, and a user holding only an integration role did that much (observed on a 10.0.46 dev environment).
 - Set it up with the caller's own rights, and leave table permissions in force: `unchecked(Uncheck::TableSecurityPermission)` in your own code turns a missing setup into a hole any caller walks through.
 - First writes at the same moment in a company without a sequence meet on a unique index: catch the `DuplicateKeyException` at transaction level 0 and take the winner's setup (`xpp-conventions-classes`, Transactions).
 
@@ -107,7 +107,7 @@ Keep the same format as the BC series when clients or users parse the number. Se
 
 ## 7. Verify
 
-SysTests: a record inserted without a number gets one; one per path (form, OData); the parameters form's load creates the references in a company without them; the write path as a user holding only the integration role (`runAs`), in a company without the sequence. The build, sync and SysTest loops are verified (`xpp-feedback-loops`).
+SysTests: a record inserted without a number gets one; one per path (form, OData); the parameters form's load creates the references in a company without them; the write path as a user holding only the integration role (`runAs`), in a company without the sequence. Concurrent first writes and their `DuplicateKeyException` catch run at level 0: test them in a `TestTransactionMode::None` class (`xpp-write-test`, Isolation). The build, sync and SysTest loops are verified (`xpp-feedback-loops`).
 
 ## References (read 2026-12-10)
 

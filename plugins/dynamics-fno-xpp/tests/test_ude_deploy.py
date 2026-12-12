@@ -153,7 +153,7 @@ class UdeDeployTests(unittest.TestCase):
         write(self.pld / 'bin' / 'CreatePackage.psm1', FAKE_CREATE_PACKAGE)
         for tool in ('Microsoft.Dynamics.AXCreateDeployablePackageBase.dll', 'ModelUtil.exe', 'BaseMetadataDeployablePackage.zip'):
             write(self.pld / 'bin' / tool, 'placeholder')
-        for module in ('TAG', 'TAGTest', 'TAG_Ext', 'MyModel'):
+        for module in ('MyModel', 'MyModelTest', 'MyModel_Ext'):
             write(self.pld / module / 'bin' / f'Dynamics.AX.{module}.dll', 'built')
         self.work = self.root / 'lane 1'  # a space, so pac's command line must be quoted
         self.calls = self.root / 'calls.jsonl'
@@ -171,7 +171,7 @@ class UdeDeployTests(unittest.TestCase):
     def set_pac(self, **state):
         write(self.pac_state, json.dumps(state))
 
-    def run_deploy(self, *extra, modules='TAG,TAGTest', packages=True, environment=True):
+    def run_deploy(self, *extra, modules='MyModel,MyModelTest', packages=True, environment=True):
         args = ['-Modules', modules, '-WorkDir', str(self.work), '-Pac', str(self.pac), '-Version', '1.0.261211.130']
         if '-PlatformVersion' not in extra:
             args += ['-PlatformVersion', PLATFORM]
@@ -195,21 +195,21 @@ class UdeDeployTests(unittest.TestCase):
     def test_erp_mode_deploys_each_module_code_only_by_default(self):
         r, out = self.run_deploy()
         self.assertEqual(r.returncode, 0, out)
-        self.assertEqual([c['module'] for c in self.recorded('New-XppRuntimePackage')], ['TAG', 'TAGTest'])
+        self.assertEqual([c['module'] for c in self.recorded('New-XppRuntimePackage')], ['MyModel', 'MyModelTest'])
         # The lane's own profile, named after the work folder: the only profile the script deletes.
         self.assertEqual(self.pac_calls()[:2], [['auth', 'delete', '--name', 'ude-deploy-mi-lane-1'],
                                                 ['auth', 'create', '--name', 'ude-deploy-mi-lane-1', '--managedIdentity', '--environment', ENVIRONMENT]])
         deploys = self.pac_calls('package deploy')
         self.assertEqual(len(deploys), 2)
-        for module, call in zip(('TAG', 'TAGTest'), deploys):
+        for module, call in zip(('MyModel', 'MyModelTest'), deploys):
             self.assertEqual(call, ['package', 'deploy', '--package-type', 'erp', '--package', str(self.work / 'erp' / f'{module}.zip'),
                                     '--release-type', 'Dev', '--db-sync', 'None', '--environment', ENVIRONMENT,
                                     '--logFile', str(self.work / f'deploy-{module}.log')])
         self.assertIn('deployed', out)
-        self.assertRegex(out, r'deploy TAG: [\d.]+ s')
-        self.assertRegex(out, r'TAG: Dynamics.AX.TAG.dll written \d{4}-\d\d-\d\d ')
+        self.assertRegex(out, r'deploy MyModel: [\d.]+ s')
+        self.assertRegex(out, r'MyModel: Dynamics.AX.MyModel.dll written \d{4}-\d\d-\d\d ')
         marker = json.loads((self.work / '.ude-deploy').read_text(encoding='utf-8-sig'))
-        self.assertEqual(marker['modules'], ['TAG', 'TAGTest'])
+        self.assertEqual(marker['modules'], ['MyModel', 'MyModelTest'])
 
     def test_platform_version_reaches_the_module_definitions(self):
         # Package Deployer failed on an empty Versions.Platform ("Value cannot be null. Parameter name: v1").
@@ -217,7 +217,7 @@ class UdeDeployTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, out)
         (convert,) = self.recorded('ModelUtil')
         self.assertEqual(convert['platform'], PLATFORM)
-        self.assertEqual(sorted(convert['modules']), ['tag', 'tagtest'])
+        self.assertEqual(sorted(convert['modules']), ['mymodel', 'mymodeltest'])
         with zipfile.ZipFile(self.work / 'AXDeployablePackage.zip') as z:
             self.assertEqual(z.namelist().count('HotfixInstallationInfo.xml'), 1)
             self.assertIn(f'<PlatformVersion>{PLATFORM}</PlatformVersion>', z.read('HotfixInstallationInfo.xml').decode('utf-8'))
@@ -232,27 +232,27 @@ class UdeDeployTests(unittest.TestCase):
 
     def test_waits_while_the_environment_is_busy(self):
         self.set_pac(busy=2)
-        r, out = self.run_deploy(modules='TAG')
+        r, out = self.run_deploy(modules='MyModel')
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(len(self.pac_calls('package deploy')), 3)
         self.assertEqual(out.count('busy with another operation'), 2)
 
     def test_waits_on_the_erp_form_of_busy_too(self):
         self.set_pac(busy=1, busy_form='erp')
-        r, out = self.run_deploy(modules='TAG')
+        r, out = self.run_deploy(modules='MyModel')
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(len(self.pac_calls('package deploy')), 2)
 
     def test_gives_up_when_the_environment_stays_busy(self):
         self.set_pac(busy=5)
-        r, out = self.run_deploy('-BusyWaitMinutes', '0', modules='TAG')
+        r, out = self.run_deploy('-BusyWaitMinutes', '0', modules='MyModel')
         self.assertEqual(r.returncode, 1, out)
         self.assertIn('stayed busy', out)
         self.assertEqual(len(self.pac_calls('package deploy')), 1)
 
     def test_a_failed_deploy_exits_1_with_pac_s_error(self):
         self.set_pac(fail=True)
-        r, out = self.run_deploy(modules='TAG')
+        r, out = self.run_deploy(modules='MyModel')
         self.assertEqual(r.returncode, 1, out)
         self.assertIn('FailedDependency', out)
         self.assertIn('pac package deploy failed', out)
@@ -260,33 +260,33 @@ class UdeDeployTests(unittest.TestCase):
 
     def test_exit_0_without_the_success_line_is_a_failure(self):
         self.set_pac(silent_fail=True)
-        r, out = self.run_deploy(modules='TAG')
+        r, out = self.run_deploy(modules='MyModel')
         self.assertEqual(r.returncode, 1, out)
         self.assertIn("pac exited 0 without 'Deploy completed successfully'", out)
         self.assertNotIn('\ndeployed', out)
 
     def test_a_hung_pac_is_killed_at_the_time_limit(self):
         self.set_pac(sleep=60)
-        r, out = self.run_deploy('-TimeoutMinutes', '0.05', modules='TAG')
+        r, out = self.run_deploy('-TimeoutMinutes', '0.05', modules='MyModel')
         self.assertEqual(r.returncode, 1, out)
         self.assertIn('pac timed out after 0.05 minutes and was stopped', out)
         self.assertIn('msprov_operationhistory', out)
 
     def test_a_failure_names_the_modules_already_deployed(self):
-        self.set_pac(fail_module='TAGTest')
+        self.set_pac(fail_module='MyModelTest')
         r, out = self.run_deploy()
         self.assertEqual(r.returncode, 1, out)
-        self.assertIn('deployed before this failure: TAG; not deployed: TAGTest', out)
+        self.assertIn('deployed before this failure: MyModel; not deployed: MyModelTest', out)
 
     def test_a_module_zip_is_matched_by_its_whole_name(self):
-        # TAG must not also pick up TAG_Ext's zip.
-        r, out = self.run_deploy(modules='TAG,TAG_Ext')
+        # MyModel must not also pick up MyModel_Ext's zip.
+        r, out = self.run_deploy(modules='MyModel,MyModel_Ext')
         self.assertEqual(r.returncode, 0, out)
         packages = [c[c.index('--package') + 1] for c in self.pac_calls('package deploy')]
-        self.assertEqual(packages, [str(self.work / 'erp' / 'TAG.zip'), str(self.work / 'erp' / 'TAG_Ext.zip')])
+        self.assertEqual(packages, [str(self.work / 'erp' / 'MyModel.zip'), str(self.work / 'erp' / 'MyModel_Ext.zip')])
 
     def test_profile_auth_selects_the_profile_and_creates_none(self):
-        r, out = self.run_deploy('-Auth', 'Profile', '-ProfileName', 'lane1', modules='TAG')
+        r, out = self.run_deploy('-Auth', 'Profile', '-ProfileName', 'lane1', modules='MyModel')
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(self.pac_calls('auth select'), [['auth', 'select', '--name', 'lane1']])
         self.assertEqual(self.pac_calls('auth create') + self.pac_calls('auth delete'), [])
@@ -302,14 +302,14 @@ class UdeDeployTests(unittest.TestCase):
     def test_deploy_only_checks_the_packaged_modules(self):
         r, out = self.run_deploy('-PackageOnly', environment=False)
         self.assertEqual(r.returncode, 0, out)
-        r, out = self.run_deploy('-DeployOnly', '-Mode', 'Unified', packages=False, modules='TAG')
+        r, out = self.run_deploy('-DeployOnly', '-Mode', 'Unified', packages=False, modules='MyModel')
         self.assertEqual(r.returncode, 2, out)
-        self.assertIn('-Mode Unified deploys the whole package, which holds TAG,TAGTest', out)
-        r, out = self.run_deploy('-DeployOnly', packages=False, modules='TAG_Ext')
+        self.assertIn('-Mode Unified deploys the whole package, which holds MyModel,MyModelTest', out)
+        r, out = self.run_deploy('-DeployOnly', packages=False, modules='MyModel_Ext')
         self.assertEqual(r.returncode, 2, out)
-        self.assertIn('packaged TAG,TAGTest, not TAG_Ext', out)
+        self.assertIn('packaged MyModel,MyModelTest, not MyModel_Ext', out)
         self.assertEqual(self.pac_calls(), [])
-        r, out = self.run_deploy('-DeployOnly', packages=False, modules='TAGTest')  # Erp: any packaged module
+        r, out = self.run_deploy('-DeployOnly', packages=False, modules='MyModelTest')  # Erp: any packaged module
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(len(self.pac_calls('package deploy')), 1)
 
@@ -335,7 +335,7 @@ class UdeDeployTests(unittest.TestCase):
         self.assertFalse(stale.exists())
 
     def test_an_unbuilt_module_is_refused(self):
-        r, out = self.run_deploy(modules='TAG,NotBuilt')
+        r, out = self.run_deploy(modules='MyModel,NotBuilt')
         self.assertEqual(r.returncode, 2, out)
         self.assertIn('module NotBuilt has no bin', out)
         self.assertEqual(self.recorded(), [])
@@ -351,35 +351,36 @@ class UdeDeployTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, out)
 
     def test_profile_names_protect_other_profiles(self):
-        r, out = self.run_deploy('-ProfileName', 'my-service-principal', modules='TAG')
+        r, out = self.run_deploy('-ProfileName', 'my-service-principal', modules='MyModel')
         self.assertEqual(r.returncode, 2, out)
         self.assertIn('must start with ude-deploy-mi-', out)
-        r, out = self.run_deploy('-Auth', 'Profile', modules='TAG')
+        r, out = self.run_deploy('-Auth', 'Profile', modules='MyModel')
         self.assertEqual(r.returncode, 2, out)
         self.assertIn('-Auth Profile needs -ProfileName', out)
         self.assertEqual(self.pac_calls(), [])
 
     def test_a_profile_name_over_pacs_30_characters_stops_before_pac(self):
         self.work = self.root / 'customer-integration-lane'  # ude-deploy-mi- + 25 characters = 39
-        r, out = self.run_deploy(modules='TAG')
+        r, out = self.run_deploy(modules='MyModel')
         self.assertEqual(r.returncode, 2, out)
         self.assertIn("'ude-deploy-mi-customer-integration-lane' has 39 characters and pac allows 30", out)
         self.assertEqual(self.pac_calls(), [])
         self.assertFalse(self.work.exists())  # stopped before making the work folder
-        r, out = self.run_deploy('-ProfileName', 'ude-deploy-mi-cust-int', modules='TAG')
+        r, out = self.run_deploy('-ProfileName', 'ude-deploy-mi-cust-int', modules='MyModel')
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(self.pac_calls('auth create')[0][:4], ['auth', 'create', '--name', 'ude-deploy-mi-cust-int'])
         self.work = self.root / 'sixteen-chars-ok'  # exactly 30 with the prefix
         self.calls.unlink()
-        r, out = self.run_deploy(modules='TAG')
+        r, out = self.run_deploy(modules='MyModel')
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(self.pac_calls('auth create')[0][3], 'ude-deploy-mi-sixteen-chars-ok')
 
     def lanes_file(self, **lanes):
         """A lanes file as ude-provision.ps1 writes it: lane -> environment, ID, Dataverse URL, F&O URL."""
-        entries = {lane: {'environment': f'fnodev-{lane}', 'environmentId': env_id, 'url': url,
-                          'fnoUrl': url and url.replace('.crm.', '.operations.'), 'developer': None, 'status': 'ready'}
-                   for lane, (env_id, url) in lanes.items()}
+        entries = {lane: {'environment': f'fnodev-{lane}', 'environmentId': entry[0], 'url': entry[1],
+                          'fnoUrl': entry[1] and entry[1].replace('.crm.', '.operations.'), 'developer': None,
+                          'status': entry[2] if len(entry) > 2 else 'ready'}
+                   for lane, entry in lanes.items()}
         return write(self.root / 'state' / 'ude-lanes.json', json.dumps(entries, indent=2))
 
     def test_lanes_file_accepts_the_lanes_own_environment(self):
@@ -387,7 +388,7 @@ class UdeDeployTests(unittest.TestCase):
         lanes = self.lanes_file(**{'lane-1': (LANE_ID, ENVIRONMENT), 'lane2': ('22222222-2222-2222-2222-222222222222', other)})
         r, out = self.run_deploy('-LanesFile', str(lanes), modules='MyModel')  # the lane is the work folder's name
         self.assertEqual(r.returncode, 0, out)
-        self.assertIn("lane lane-1: https://lane1.crm.example.invalid/, as the lanes file records", out)
+        self.assertIn("lane lane-1: https://lane1.crm.example.invalid/, as the lanes file records (status: ready)", out)
         self.assertEqual(self.pac_calls('package deploy')[0][-3], ENVIRONMENT)
         # The URL compared without case or a trailing slash, or the environment ID.
         for environment in ('HTTPS://LANE1.crm.example.invalid', LANE_ID.upper()):
@@ -401,6 +402,19 @@ class UdeDeployTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(self.pac_calls('auth create')[0][-1], ENVIRONMENT)
         self.assertEqual(self.pac_calls('package deploy')[0][-3], ENVIRONMENT)
+
+    def test_lanes_file_prints_a_status_other_than_ready_and_deploys(self):
+        status = 'assign the developer the System Administrator role in the environment'
+        lanes = self.lanes_file(**{'lane-1': (LANE_ID, ENVIRONMENT, status)})
+        r, out = self.run_deploy('-LanesFile', str(lanes), modules='MyModel', environment=False)
+        self.assertEqual(r.returncode, 0, out)
+        self.assertIn(f'(status: {status})', out)
+
+    def test_lane_without_a_lanes_file_stops_the_run(self):
+        r, out = self.run_deploy('-Lane', 'lane2', modules='MyModel')
+        self.assertEqual(r.returncode, 2, out)
+        self.assertIn('-Lane names a lane in -LanesFile', out)
+        self.assertEqual(self.recorded(), [])
 
     def test_lanes_file_refuses_another_lanes_environment_before_anything_runs(self):
         other = 'https://lane2.crm.example.invalid/'
@@ -418,10 +432,15 @@ class UdeDeployTests(unittest.TestCase):
         broken = write(self.root / 'state' / 'broken.json', '{not json')
         no_url = self.lanes_file(**{'lane-1': (LANE_ID, None)})
         other_lane = write(self.root / 'state' / 'other.json', json.dumps({'lane9': {'url': ENVIRONMENT}}))
-        for path, extra, message in ((missing, (), "doesn't exist"), (broken, (), "isn't valid JSON"),
-                                     (other_lane, (), "has no lane 'lane-1'"),
-                                     (no_url, ('-Environment', ENVIRONMENT), "isn't lane lane-1's environment"),
-                                     (no_url, (), 'records no URL for lane lane-1')):
+        cases = [(missing, (), "doesn't exist"), (broken, (), "isn't valid JSON"),
+                 (other_lane, (), "has no lane 'lane-1'"),
+                 (no_url, ('-Environment', ENVIRONMENT), "isn't lane lane-1's environment"),
+                 (no_url, (), 'records no URL for lane lane-1')]
+        if os.name != 'nt' and os.geteuid() != 0:  # root reads any file
+            unreadable = write(self.root / 'state' / 'unreadable.json', json.dumps({'lane-1': {'url': ENVIRONMENT}}))
+            unreadable.chmod(0)
+            cases.append((unreadable, (), "can't be read"))
+        for path, extra, message in cases:
             with self.subTest(file=path.name, extra=extra):
                 r, out = self.run_deploy('-LanesFile', str(path), *extra, modules='MyModel', environment=False)
                 self.assertEqual(r.returncode, 2, out)

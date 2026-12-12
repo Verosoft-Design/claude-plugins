@@ -321,6 +321,39 @@ class CredentialsFileTest(FakeFnoCase):
         code, out = self.run_script()
         self.assertEqual(code, 0, out)
 
+    @unittest.skipUnless(shutil.which('git'), 'git not found')
+    def test_a_file_name_git_could_read_as_a_wildcard_is_taken_literally(self):
+        # app[1].json would match a tracked app1.json as a pathspec pattern.
+        repo = Path(self.tmp.name)
+        git('init', '-q', cwd=self.tmp.name)
+        (repo / 'app1.json').write_text('{}')
+        git('add', 'app1.json', cwd=self.tmp.name)
+        (repo / '.gitignore').write_text('*.json\n')
+        self.creds = self.creds.rename(repo / 'app[1].json')
+        code, out = self.run_script()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('tracked by git', out)
+
+    @unittest.skipUnless(shutil.which('git'), 'git not found')
+    def test_git_that_cannot_read_the_repository_is_named_as_the_reason(self):
+        repo = Path(self.tmp.name)
+        git('init', '-q', cwd=self.tmp.name)
+        (repo / '.gitignore').write_text('*.json\n')
+        self.assertIsNone(sa.credentials_file_problem(str(self.creds)), 'ignored, while git can read the repository')
+        with self.subTest('a repository git takes for another user\'s'):
+            with patch.dict(os.environ, {'GIT_TEST_ASSUME_DIFFERENT_OWNER': '1'}):
+                if subprocess.run(['git', '-C', str(repo), 'status'], capture_output=True).returncode != 128:
+                    self.skipTest("this git doesn't simulate another owner")
+                code, out = self.run_script()
+            self.assert_stopped_before_any_call(code, out, "git couldn't answer", 'dubious ownership')
+            self.assertNotIn("isn't ignored", out)
+        with self.subTest('a broken .git'):
+            shutil.rmtree(repo / '.git')
+            (repo / '.git').write_text('gitdir: ' + str(repo / 'gone') + '\n')
+            code, out = self.run_script()
+            self.assert_stopped_before_any_call(code, out, "git couldn't answer", 'not a git repository')
+            self.assertNotIn("isn't ignored", out)
+
     def test_a_work_tree_without_git_to_ask_is_refused(self):
         (Path(self.tmp.name) / '.git').mkdir()
         with patch.object(sa, 'GIT', 'git-that-does-not-exist'):
