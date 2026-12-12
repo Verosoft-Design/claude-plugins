@@ -475,7 +475,7 @@ if ($gitRoot) {
         }
     }
     if ($tracked.Code -eq 0) {
-        Fail "the lanes file $LanesFile is tracked by git in $gitRoot. It holds environment URLs and IDs: pass -LanesFile outside the repository, or untrack it (git rm --cached) and ignore it."
+        Fail "the lanes file $LanesFile is tracked by git in $gitRoot. It holds environment URLs and IDs, and if a commit with it was pushed, the history keeps them: pass -LanesFile outside the repository, or untrack it (git rm --cached) and ignore it."
     }
     if ($ignored.Code -ne 0) {
         Fail "the lanes file $LanesFile is inside the git work tree $gitRoot and isn't git-ignored. It holds environment URLs and IDs: pass -LanesFile outside the repository, or ignore it first."

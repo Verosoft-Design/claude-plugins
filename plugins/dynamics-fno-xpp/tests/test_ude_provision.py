@@ -350,6 +350,7 @@ class UdeProvisionTests(unittest.TestCase):
         r, out = self.run_ps()
         self.assertEqual(r.returncode, 1, out)
         self.assertIn('tracked by git', out)
+        self.assertIn('the history keeps them', out)
         self.assertIn('git rm --cached', out)
 
     @unittest.skipUnless(shutil.which('git'), 'git not found')

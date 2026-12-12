@@ -163,7 +163,7 @@ checkPost.runOperation();
 
 ## 8. Tests
 
-Write SysTests in a company with demo data; a default test's transaction rolls everything back (`xpp-write-test`). "Refused with your message" works there with `parmExceptionExpected`; "nothing written" after a refusal needs a test class at level 0, `TestTransactionMode::None`, that cleans up after itself (`xpp-write-test`, Isolation). Cases every posting module needs:
+Write SysTests in a company with demo data; a default test rolls back what it writes (`AutoRollback`, `xpp-write-test`). "Refused with your message" works there with `parmExceptionExpected`; "nothing written" after a refusal needs a test class at level 0, `TestTransactionMode::None`, that cleans up after itself (`xpp-write-test`, Isolation). Cases every posting module needs:
 
 - switch off: no journal; automatic posting off: the journal is open, with its lines;
 - automatic posting on: the journal is posted, and its voucher's ledger entries (or the item's inventory transactions and on-hand) are there;
