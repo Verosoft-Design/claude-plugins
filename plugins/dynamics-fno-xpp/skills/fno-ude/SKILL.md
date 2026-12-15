@@ -107,6 +107,8 @@ Per lane, as that lane's own Windows account (Visual Studio keeps one active met
 
 **Pick the deploy by what changed.** The database sync covers more than tables: the incremental sync list in a deploy's payload names tables, views and their extensions, menu items, forms, reports, KPIs and security roles, duties, privileges and policies. So `-Mode Erp` (about 2 minutes a module) is for changed X++ code and labels in objects the environment already has; a new or changed table, view, data entity, menu item, form or security object goes through `-Mode Unified` (about 25 minutes) until module sync works. [pac package]
 
+**After a deploy that adds a data entity, refresh Data management's entity list.** Learn requires it after a code package lands where data management is already used [DM entities]: until it runs, Data management doesn't list the new entity, and an import or export of it fails. On a new UDE, do it after the first deploy too. It is a batch job, and it took 21 and 27 minutes on two 10.0.49 UDEs (observed, 2026-12-15), longer than one call can wait (section 5). Script it as a dev-only step in the test module: add a `DMFEntityRefreshBatch` task to a `BatchHeader` and save it (what *Framework parameters > Entity settings > Refresh entity list* schedules), then poll the `BatchJob` past the record cache (`disableCache(true)`) for up to 14 minutes. When it still runs, the step says so; call it again, and it waits for the same job instead of scheduling another. It passes when the job finished and `DMFEntity` lists your entity.
+
 **What `ude-deploy.ps1` checks, since agents run it unattended:**
 
 - A deploy counts only when pac exits 0 **and** prints its success line: "Deploy completed successfully." (erp) or "Package deployed successfully" (Package Deployer). Every measured success printed it; the failed module syncs didn't.
@@ -164,7 +166,8 @@ What a dedicated UI-test account would take (not set up; the decision belongs to
 
 ## 5. Limits to plan around
 
-- One AOS, no scaling: no performance tests, no large data migrations. [Types] [FAQ]
+- One AOS, no scaling: no performance tests, no large data migrations. [Types] [FAQ] It runs on Azure SQL, though, as sandboxes and production do, so a statement sent once a row costs a round trip there that a dev VM's local SQL Server hides: count statements on a UDE, and give its time bounds room (`xpp-performance`).
+- **The gateway answers 504 after 960 s** while the call goes on running in the AOS (observed on 10.0.49 UDEs, 2026-12-15, on custom service calls: the SysTest runner; OData passes the same gateway, not measured). Keep each unattended call under 16 minutes (split test runs: `xpp-run-tests`), run longer work as a batch job and poll it, and after a 504 don't start the same work again until the first call has ended.
 - Service protection limits apply: HTTP 429 with `Retry-After`. [FAQ]
 - The application and platform version is the template's (pac has preview `--app-version`/`--platform-version` to pin). Keep the Visual Studio extension at the environment's version. [pac admin] [Inner loop]
 
@@ -190,4 +193,5 @@ What a dedicated UI-test account would take (not set up; the decision belongs to
 - [PS create] `New-AdminPowerAppEnvironment`: https://learn.microsoft.com/powershell/module/microsoft.powerapps.administration.powershell/new-adminpowerappenvironment
 - [PS templates] `Get-AdminPowerAppCdsDatabaseTemplates`: https://learn.microsoft.com/powershell/module/microsoft.powerapps.administration.powershell/get-adminpowerappcdsdatabasetemplates
 - [LCS freeze] Lifecycle Services project creation freeze (updated 2026-12-04): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/lifecycle-services/lcs-project-creation-freeze
+- [DM entities] Data entities overview (Refresh entity list after deploying code packages; read 2026-12-15): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/data-entities
 - Not on Learn as of 2026-12-10: how many UDEs one licence allows beyond the capacity rule; what *Is Disabled* in `list-app-templates` means exactly (the script treats it as "not available"; the admin API gives a reason such as `DynamicsEntitlementMissing`); the JSON fields `pac admin list --json` returns; the admin API's environment list (`api.bap.microsoft.com`), which the PowerShell module also calls and whose shape the script takes from a real tenant. Templates and currencies **are** on Learn, in the Power Platform API ([Templates API], [Currencies API]); the script still reads the admin API's versions, whose shapes were measured on that tenant, and switching to the documented calls means measuring them first.

@@ -51,6 +51,28 @@ class TAGWorkOrderDefaultsTest extends SysTestCase
   - `None`: "Only use for debugging. Provides no isolation." Nothing is rolled back.
 
   Put the level-0 tests in a class with `[SysTestTransaction(TestTransactionMode::None)]`, give them their own test data (codes only the test uses), and delete what they write in `setUp` and `tearDown`. A product model's level-0 tests ran that way on a 10.0.46 dev environment (observed). For "refused with your message" alone, `parmExceptionExpected` works in a default test, but the test method ends at the exception, so "nothing written" can't be asserted after it there.
+- **Date the code from the session date, so a test can set it.** A test that needs "today" to be a given day sets it with `systemDateSet(<date>)` in `setUp` and puts it back in `tearDown`. Code under test must read it with `DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone())` (or `systemDateGet()`). `DateTimeUtil::getToday(<zone>)` ignores `systemDateSet` and keeps the real date (observed in a product's tests on a 10.0.46 dev environment), so a test of code that reads it passes or fails with the calendar. Learn: `systemDateGet` returns the session date if one is set, otherwise the system date, which `systemDateSet` changes; it doesn't say which `DateTimeUtil` methods follow it [Learn dates]. Read business dates through one helper, so a test controls them all.
+- **A concurrency test waits for the other session, never for a fixed moment.** To test what happens while another session holds a row (an update conflict, a wait, a refusal), start the other session (`runAsync`, in a `TestTransactionMode::None` class, since it needs committed rows), then poll until it holds the row before you act: a read that skips locked rows doesn't find it.
+
+  ```xpp
+  private static boolean waitUntilHeld(RefRecId _recId, utcdatetime _deadline)
+  {
+      MyTable probe;
+      boolean held;
+      while (!held && DateTimeUtil::utcNow() < _deadline)
+      {
+          ttsbegin;
+          probe.readPast(true);                           // skip rows other sessions lock
+          select firstonly pessimisticlock RecId from probe where probe.RecId == _recId;
+          held = !probe.RecId;
+          ttscommit;
+          if (!held) { sleep(50); }
+      }
+      return held;
+  }
+  ```
+
+  Assert that it returned true, with a generous deadline (120 s). For a lock that isn't on a row (a run lock of your own), poll that instead. A fixed `sleep` before acting passed on a dev VM and failed on a UDE under load: the other session started late, and the test went ahead before it held anything (observed on a 10.0.49 UDE, in three test classes). `readPast` is the buffer property that skips rows other processes lock [Learn system tables].
 - **ATL arrange:** `AtlDataRootNode data = AtlDataRootNode::construct();` then `CustTable customer = data.cust().customers().default().record();`. Forgetting `.record()` is a type error. `default()` reuses demo data, `createDefault()` makes a new record, and transactions only have `createDefault()`. ATL doesn't cover your own tables.
 - **No mocking framework:** isolate dependencies behind a small class or interface you can swap.
 
@@ -68,3 +90,7 @@ Evidence to quote: the class and method names, the red run's failure message, th
 ## References
 
 - [Learn testing] Testing and validations (test isolation, `TestTransactionMode`; read 2026-12-12): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/perf-test/testing-validation
+- [Learn dates] X++ date runtime functions (`systemDateGet`, `systemDateSet`, `today`; read 2026-12-15): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-date-run-time-functions
+- [Learn system tables] System tables, `Common` (`readPast`, `setTmp`, `isTempDb`; read 2026-12-15): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/system-tables
+
+Time bounds and statement counts in tests: `xpp-performance`.

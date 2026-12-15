@@ -1,8 +1,8 @@
 ---
 name: fno-vm-setup
-description: Prepare a Dynamics 365 F&O cloud-hosted dev VM (LCS, Windows Server) for coding agents. Installs Node, Python, d365fo.tools, the d365fo-mcp-server with its symbol index and cross-reference settings, the Playwright MCP, and SSH access, then records the VM in .claude/fno-vm.json. Every install step needs the owner's yes.
+description: Prepare a Dynamics 365 F&O cloud-hosted dev VM (LCS, Windows Server) for coding agents. Installs Node, Python, d365fo.tools, the d365fo-mcp-server with its symbol index and cross-reference settings, the Playwright MCP, and SSH access, records the VM in .claude/fno-vm.json, and copies a build VM to make a second one (restore point, own Tailscale node, rename, hosts guard). Every install step needs the owner's yes.
 disable-model-invocation: true
-argument-hint: "[check|install|record]"
+argument-hint: "[check|install|copy|record]"
 ---
 
 # Set up an F&O dev VM for agents
@@ -80,7 +80,21 @@ On a VM where another package holds someone's uncommitted work, keep new work in
 
 **Start and stop an Azure dev VM:** `az vm start` took 2 min 43 s, and SSH answered about a minute later; the AOS, IIS and SQL start with Windows, and the first OData call rebuilds `$metadata` (about 2 minutes). `az vm deallocate` blocks for about 12 minutes: run it in the background, or with `--no-wait` and poll the power state. Deallocate whenever you stop, even after a failure.
 
-## 6. Record
+## 6. A second build VM: copy the first
+
+When lanes queue on one build VM's lock, copy it. Done once, from a 10.0.46 LCS dev VM in Azure (2026-12-15); every step below needs the owner's yes, like section 2.
+
+- **One restore point, under a short lock.** Hold the original's lock with nothing building, syncing or deploying, take one VM restore point, and release the lock (held 2 min 17 s; the restore point took 93 s). Make a disk from each disk restore point and attach them at the same LUNs. A restore point snapshots every disk together [Restore points]. Snapshots taken disk by disk don't fit together when the data disks are one striped Storage Spaces pool, as on this VM. Azure refused a crash-consistent restore point of the running VM, so it was application-consistent (VSS). Delete the restore point once the copy builds.
+- **A new Tailscale node, never the original's.** The copied disk carries the original's node identity (`C:\ProgramData\Tailscale\server-state.conf`, with its keys), and the service connects at boot: two machines on one node key [Tailscale duplicates]. Boot the copy with outbound internet denied on its NIC, delete that state through `az vm run-command`, then allow outbound and sign the copy in as a node of its own. Never run `tailscale logout` on the copy: it logs the original out.
+- **`Rename-D365ComputerName` leaves the old name behind.** The d365fo.tools cmdlet renamed Windows, SQL Server's own name (`@@SERVERNAME`) and the SSRS database connection [Rename]. The AOS `web.config` still named the old computer in five keys (`DataAccess.DbServer`, `DataAccess.ReadOnlySecondaryDbServers`, `BiReporting.DWServer` and two `PersistentVirtualMachineIPAddress` keys), and `<PLD>\bin\DynamicsDevConfig.xml` in one (the cross-reference database server). Point all six at the copy, keep the old files, restart, then check `@@SERVERNAME`, that the AOS answers, and that the batch service registered the copy as a batch server of its own.
+- **A hosts guard, so the copy never reaches the original's SQL.** The VNet's DNS, and Tailscale's section of the hosts file, resolve the original's computer name to the original. Map that name to `127.0.0.1` in the copy's hosts file, above Tailscale's section. Then a setting the rename missed points at the copy itself, not at the original's database.
+- **The F&O host name still resolves to the original.** The copy keeps the environment's URL, which points at the original's load balancer. To reach the copy's AOS, keep the host name and swap the address: `curl --connect-to <fno-host>:443:<copy-address>:443`, Chromium's `--host-resolver-rules="MAP <fno-host> <copy-address>"`. A browser, or a tool that resolves the name itself, lands on the original: make such tools refuse a lane that holds the copy, so they never test the wrong VM quietly.
+- **The security agent's onboarding is copied too.** Defender for Endpoint's onboarding comes with the disk, so the copy can show as the same device as the original [Defender clones]. Tell whoever runs it, and re-onboard the copy if they ask.
+- **The rest:** new ssh host keys (`ssh-keygen -A`; the admin user and `administrators_authorized_keys` come with the copy, so the same key opens both); the copy's own managed identity, added as an application user to every lane's UDE (`fno-ude` section 4; a copied managed-identity pac profile signs in as the VM that runs it); LCS's diagnostics client (`LCSDiagnosticClientService`) disabled, since it would report as the original's environment; one lock per VM, and a build that stays on the VM that made it.
+
+References: [Restore points] https://learn.microsoft.com/azure/virtual-machines/virtual-machines-create-restore-points; [Defender clones] https://learn.microsoft.com/defender-endpoint/configure-endpoints-vdi ("Cloning an onboarded image can duplicate its senseGuid"); [Tailscale duplicates] https://tailscale.com/docs/reference/troubleshooting/network-configuration/multiple-devices-same-100-x-ip-address; [Rename] https://github.com/d365collaborative/d365fo.tools/wiki/Rename-D365ComputerName (all read 2026-12-15).
+
+## 7. Record
 
 Write `.claude/fno-vm.json` in the repo, after showing it to the user:
 

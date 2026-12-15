@@ -16,7 +16,7 @@ It was verified in a module whose `Descriptor` `ModuleReferences` were `Applicat
 public final class TAGDevTestService
 {
     /// <summary>Runs the given test classes.</summary>
-    /// <param name = "testClasses">Comma-separated class names, each TAG*Test.</param>
+    /// <param name = "testClasses">Comma-separated class names, each TAG*Test, or Class.method for one method.</param>
     /// <returns>JSON per class: {"<class>": {"passed", "failed", "tests": [{"test", "outcome", "ms", "message"}]}}.</returns>
     public str RunTests(str testClasses)
     {
@@ -31,7 +31,10 @@ public final class TAGDevTestService
 
         while (enumerator.moveNext())
         {
-            ClassName className = strLRTrim(enumerator.current());
+            str entry = strLRTrim(enumerator.current());        // a class, or Class.method
+            int dot = strScan(entry, '.', 1, strLen(entry));
+            ClassName className = dot ? subStr(entry, 1, dot - 1) : entry;
+            MethodName methodName = dot ? subStr(entry, dot + 1, strLen(entry)) : '';
             ClassId classId = className2Id(className);
 
             if (!(strStartsWith(className, 'TAG') && strEndsWith(className, 'Test'))
@@ -42,11 +45,22 @@ public final class TAGDevTestService
             }
 
             TAGTestResultListener listener = new TAGTestResultListener();
-            SysTestRunner runner = new SysTestRunner(className);
+            SysTestRunner runner;
+            if (methodName)
+            {
+                SysTestCase testCase = new SysDictClass(classId).makeObject();
+                SysTestSuite suite = new SysTestSuite(testCase, false);
+                suite.addTest(testCase, methodName);
+                runner = new SysTestRunner(suite);
+            }
+            else
+            {
+                runner = new SysTestRunner(className);
+            }
             runner.getResult().addListener(listener);
             runner.run();
 
-            json.Add(className, Newtonsoft.Json.Linq.JObject::Parse(listener.toJson()));
+            json.Add(entry, Newtonsoft.Json.Linq.JObject::Parse(listener.toJson()));
         }
 
         return Newtonsoft.Json.JsonConvert::SerializeObject(json);
@@ -130,6 +144,8 @@ public final class TAGTestResultListener implements SysTestListener
 ```
 
 In the AOT XML each method is its own `<Method>` with a CDATA `<Source>` (`reference/xpp-templates.md`).
+
+**The method form** (`Class.method`, added 2026-12-15) comes from a product's copy of this runner, where it was added at the close of its third phase to keep calls under a UDE's gateway limit (`xpp-run-tests`). It isn't compiled in this file's copy. A method name that doesn't exist in the class: what `SysTestSuite` does then wasn't observed, so check that the reply has a row for it.
 
 The `reported` set and the orphan rows in `toJson` were added after the verified run, so they aren't compiled or run yet. Whether `SysTestRunner` ever reports a failure without an `endTest` wasn't observed either way. A class that comes back with no rows at all ran nothing: `xpp-run-tests` reports it as not run, not as passed.
 
