@@ -26,7 +26,8 @@ curl -sS -X POST "$FNO_URL/api/services/TAGDevServices/TestRunner/RunTests" \
 ```
 
 - The az CLI's delegated token for a user who is a system administrator in F&O works; no app registration is needed on a dev environment. (`xpp-custom-services` has the auth for anything else.)
-- `testClasses` takes one or more classes, comma-separated. There is no per-method filter; put a method you iterate on in its own small class while you work.
+- `testClasses` takes one or more classes, comma-separated. With the runner's method form (`reference/xpp-systest-runner.md`), an entry can also be one method, `MyWidgetTest.testDueDate`; without it, put a method you iterate on in its own small class while you work.
+- **On a UDE, keep each call under 16 minutes.** The environment's gateway answers 504 after 960 s while the call goes on running in the AOS (observed on 10.0.49 UDEs, 2026-12-15). Send a long suite as several calls, a few classes each, and a slow class one method at a time. A call your side cut off (a 504, a shell time limit) is still running: wait for it before you run the same classes again as the same user, or the two runs meet in the same rows (observed: a rerun failed that way). Work that takes longer than a call can wait for belongs in a batch job you poll (`xpp-batch-jobs`).
 - The reply is a JSON string holding `{"<class>": {"passed", "failed", "tests": [{"test", "outcome", "ms", "message"}]}}`: parse it twice.
 
 ## 2. Report

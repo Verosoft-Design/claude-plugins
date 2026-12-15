@@ -63,6 +63,19 @@ Field names: conceptual, no prefixes, no underscores, no abbreviations; foreign-
 
 Prefer computed columns: SQL computes them; virtual fields run row by row in X++. Data events don't fire for changes to virtual fields. [Computed] [Data events]
 
+- **No display methods.** An entity's fields are mapped fields, computed columns and virtual fields [Computed]; a table's display method can't be one. A value a form shows through a display method (a Business Central FlowField, for example) reaches OData as a computed column, or as a field of a data source you join for it. Plan that when you port the field, not when the client finds it missing.
+- **A reference joined on a string key: publish `ISNULL(RecId, 0)`.** When the row holds a code (not a RecId) and the entity outer-joins the referenced table on it to publish that table's `RecId`, a code that names nothing (blank, renamed, deleted) gives NULL in SQL, not 0. X++ has no nulls and fills 0 in an outer join [Select], but OData filters the entity's SQL view: `$filter=<ref>RecId eq 0` misses those rows, and so does `eq ''` on the joined code [Filtering]. A review of a product's entities found the rows a blank-reference filter should return missing this way; the fix below has a SysTest for each such reference. Make the field a computed column, so it is 0 whenever no record has the code:
+
+  ```xpp
+  public static str customerRecIdSql()   // ComputedFieldMethod of an AxDataEntityViewUnmappedFieldInt64, EDT RefRecId
+  {
+      return strFmt('ISNULL(%1, 0)', SysComputedColumn::returnField(tableStr(MyEntity),
+          dataEntityDataSourceStr(MyEntity, RefCustomer), fieldStr(MyCustomerTable, RecId)));
+  }
+  ```
+
+  A reference held as a RecId needs no join for this: its own field is 0 when blank.
+
 ## 5. OData actions
 
 ```xpp
@@ -82,6 +95,20 @@ public List GetColorsByAvailability(boolean onlyAvailableVehicles) { ... }
 - **Grant Invoke on every action.** The entity's privilege needs a method grant for each action a role may call: in `AxSecurityPrivilege`, under the entity's `AxSecurityDataEntityPermission`, an `AxSecurityDataEntityMethodPermission` with the method's name and `<Grant><Invoke>Allow</Invoke></Grant>`. Without it, a non-admin caller gets 403 "User is not authorized to invoke method <method> on view <View>" while reads of the same entity work (observed on a 10.0.46 dev environment, as an integration user). An administrator passes either way, so test actions as the integration user (`xpp-security`).
 - **Run the action in the record's company.** OData runs a bound action in the caller's session company, the user's default, even when the URL addresses another company's record with `cross-company=true` (observed on a 10.0.46 dev environment). Wrap the work: `changecompany(this.DataAreaId) { … }`, so reads, number sequences and writes inside it use the record's company.
 - **A collection action** is a `public static` method with the attributes; it is called on the set, `POST /data/<set>/Microsoft.Dynamics.DataEntities.<Action>`, and with `SysODataCollectionAttribute('return', Types::Record, '<Entity>')` it answers rows the platform serializes exactly as a read of the set (ETags, enums, dates; observed). F&O ignores `$select` on an action's answer: the action returns whole rows, and the caller keeps the fields it wants. Section 9 has the keyset-paging action this enables.
+- **A computed read (an API page over a temporary table) becomes a collection action.** Business Central fills some API pages from a temporary table when the page opens, from the request's `$filter`. An entity reads its SQL view, with no hook that fills rows first. Port such a page as an entity with the page's fields over a table of yours that stays empty (so `$metadata` and the contract have the set, and a GET answers 200 with no rows), plus a collection action bound to the set that fills the rows and returns them:
+
+  ```xpp
+  [SysODataActionAttribute('myRead', false),
+   SysODataCollectionAttribute('return', Types::Record, 'MyEntity')]
+  public static List myRead(DataAreaId company, str filter) { ... }   // POST /data/<set>/Microsoft.Dynamics.DataEntities.myRead {"company", "filter"}
+  ```
+
+  Observed on a 10.0.46 dev environment: `$metadata` binds it to `Collection(<entity type>)`, the answer is `{"value": [...]}` with the entity's field names, and 650 rows took 567 ms (median of 5). The client maps its GET to the action and applies `$orderby`, `$top`, `$skip` and `$select` to the answer itself. In the action:
+  - apply the request's filter to the read that feeds the rows, before any cap: filtering only the filled rows drops the rows the caller asked for when other rows fill the cap first;
+  - build the rows in memory and map them to entity records through a field map made once per call (a lookup by name per row took 1.94 s for the same 650 rows);
+  - check the caller's company and role, as every action does, and grant Invoke on the action in the privilege that reads the set (`xpp-security`).
+
+  Keep the rows off SQL where you can: `xpp-performance` has the in-memory buffer.
 - Treat an action called on its own as an **outermost runner**: retry a duplicate key there, at transaction level 0, and keep the rethrow branch for `appl.ttsLevel() != 0` (`xpp-conventions-classes`, Transactions). Whether OData calls an action at level 0 isn't measured; with both branches the code is right either way. Inside a `$batch` changeset it isn't outermost: the changeset is all or nothing (section 9), so treat the action as running inside a transaction, and let the changeset fail as a whole.
 
 ## 6. What OData does on each call
@@ -103,7 +130,7 @@ Section 9 has what OData actually did on 10.0.46, including the parts that answe
 ## 8. Security, build, verify
 
 - Each public entity needs privileges per integration mode (`DataServices` for OData, `DataManagement` for import/export) in a duty: `xpp-security`. Entities don't support XDS policies. [Security]
-- Entities are SQL views and staging tables are tables: build, then **sync the database** (`xpp-build`, `xpp-db-sync`; on UDE, `fno-ude`). After deploying, *Data management > Framework parameters > Entity settings > Refresh entity list*. [Build] [Overview]
+- Entities are SQL views and staging tables are tables: build, then **sync the database** (`xpp-build`, `xpp-db-sync`; on UDE, `fno-ude`). After deploying, *Data management > Framework parameters > Entity settings > Refresh entity list*: Learn requires it after a code package lands where data management is already used [Overview]. Until it runs, Data management doesn't list the new entity, and an import or export of it fails. It runs as a batch job: 21 and 27 minutes on two 10.0.49 UDEs (observed; `fno-ude` section 4 has the scripted step). [Build] [Overview]
 - Prove the contract: `fno-contract-tests` runs the same suite against the reference API and this entity. The build, sync, AOS recycle and OData loops are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); a new entity answers OData after the recycle and the `$metadata` rebuild (about 2 minutes).
 
 ## 9. Measured on 10.0.46 (not Learn)
@@ -143,6 +170,8 @@ Measured on 2026-12-10 on a 10.0.46 dev VM (platform 7.0.7778.29) against a cust
 - [Cross-company] Cross-company behavior of data entities: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/cross-company-behavior
 - [Computed] Computed columns and virtual fields: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/data-entity-computed-columns-virtual-fields
 - [Validations] Validations, default values, and unmapped fields: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/validations-defaults-unmapped-fields
+- [Select] Select statement (X++ has no nulls; outer joins fill default values; read 2026-12-15): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-data/xpp-select-statement
+- [Filtering] Filtering options (`""` doesn't match NULL; read 2026-12-15): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/user-interface/filtering
 - [SQL CT] Enable SQL change tracking for data entities: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/entity-change-track
 - [Row version] Row version change tracking: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/rowversion-change-track
 - [Data events] Data events: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/business-events/data-events

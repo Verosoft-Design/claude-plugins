@@ -80,6 +80,8 @@ A clean BP check is not a build: xppbp reads the last *compiled* metadata and do
 - **New enums:** the first build after adding an enum and code that uses it can fail with "Qualifier not valid". Build again before calling it a bug.
 - **The AOS keeps the old assemblies** until its app pool recycles. After every build, recycle `AOSService` (`xpp-build` step 3) before SysTest, OData, custom services or the UI: they all run what the AOS has loaded, not what you just compiled.
 - **OData's first call after a recycle rebuilds `$metadata`** (about 2 minutes; 51.7 MB and 4,464 entity sets on 10.0.46). Warm it once before timing anything, and never fetch it per request.
+- **A dev VM hides round trips.** Its SQL Server is on the same machine; a UDE's, a sandbox's and production's is Azure SQL. A call that sends a statement a row passed its time on the VM and ran 7 to 11 times slower on a UDE. Count statements and check on a UDE before calling a large read or write fast (`xpp-performance`).
+- **On a UDE, a call that runs past 960 s answers 504** and goes on running (`fno-ude` section 5): split long test runs (`xpp-run-tests`).
 - **The first build of the day is slow** (xppc 102 s against 8–9 s warm). Don't read it as a regression.
 - **An expired SSL certificate on a dev VM** breaks every HTTPS loop. Skip certificate checks (`curl -k`, Playwright's `ignoreHTTPSErrors`) only while it's expired, and only against that VM.
 - **Company and data:** demo companies (`usmf`…) hold different data. Tests create their own data (Acceptance Test Library or their own setup); don't rely on demo records.

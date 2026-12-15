@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.5.0 — 2026-12-15
+
+The lessons from building a product's third phase, each in the skill where an agent needs it, and a note on copying a build VM. They were observed on a 10.0.46 cloud-hosted dev VM and on 10.0.49 UDEs, and each says which; behaviour Learn documents is cited.
+
+### Added
+
+- **`xpp-performance`**, a new skill: on Azure SQL (a UDE, a sandbox, production) every statement is a round trip that a dev VM's local SQL Server hides. One call sent 10,508 statements and took 2.4–2.6 s on the VM and 17.0–28.7 s on a UDE; after the fixes it sent 162 (2.0 s and 3.6–4.3 s). The skill covers counting a call's statements from SQL's plan cache in a test-only helper, a test that pins the shape (ten times the rows, not ten times the statements), time bounds of the VM's times 3 on a UDE, lookups read for the set, an entity's `postLoad` that read each row again, SysDa `insert_recordset` for rows that come from a query, and temporary tables:
+  - `RecordInsertList` into a TempDB table sent one insert a row, though Learn says an array insert goes in one trip;
+  - a TempDB table that a query joins on needs an index on the join, or Azure SQL scans it once a row (12.5 s of a 19 s call);
+  - a TempDB table can't take `setTmp()`, so rows only X++ reads go in an in-memory buffer of a regular table.
+- **`fno-vm-setup` section 6: copy a build VM to make a second one.** One VM restore point taken under a short lock (the data disks were one striped pool); a new Tailscale node, never the original's (the copy boots with the original's node identity: delete it before the copy reaches the internet); `Rename-D365ComputerName` leaves the AOS `web.config` (five keys) and `DynamicsDevConfig.xml` naming the old computer; a hosts guard so nothing on the copy reaches the original's SQL by name; the F&O host name still resolves to the original, so tools keep the name and swap the address; Defender for Endpoint's onboarding is copied too. Also new ssh host keys, the copy's own managed identity, and LCS's diagnostics client off. "Record" is now section 7.
+
+### Changed
+
+- **`xpp-data-entities`**:
+  - an entity can't publish a display method: a computed column or a joined data source's field does;
+  - a reference joined on a string key publishes a NULL `RecId`, not 0, when no record has the code, so `eq 0` misses those rows: publish it as a computed column, `ISNULL(RecId, 0)`, with the code;
+  - a Business Central API page over a temporary table becomes an entity over an empty table plus a collection action that fills the rows (declaration, filters before caps, rows in memory, Invoke grant);
+  - Refresh entity list is a batch job, 21 and 27 minutes on two UDEs.
+- **`xpp-write-test`**:
+  - code under test dates from the session date (`DateTimeUtil::getSystemDate`), because `DateTimeUtil::getToday` ignores `systemDateSet`;
+  - a concurrency test waits until it sees the other session hold the row (a `readPast` read) or the lock, never for a fixed moment; a fixed wait passed on the VM and failed on a UDE under load.
+- **`fno-ude`**:
+  - after a deploy that adds an entity, refresh Data management's entity list, scripted as a dev-only step that schedules `DMFEntityRefreshBatch` and waits up to 14 minutes;
+  - section 5: a UDE's gateway answers 504 after 960 s while the call runs on, so long runs go as several calls or as batch jobs; a UDE runs on Azure SQL.
+- **`xpp-run-tests`** and `reference/xpp-systest-runner.md`: keep each call on a UDE under 16 minutes, and the runner takes `Class.method` for one method (from a product's copy of the runner; not compiled in this file's copy). A call cut off on your side is still running: don't rerun the same classes as the same user until it ends.
+- **`xpp-feedback-loops`**: two traps, the dev VM hiding round trips and the UDE's 504. **`al-to-xpp-porting`**: the FlowField row says an entity can't publish a display method; a row for API pages over temporary tables.
+- The plugin README, the repo README and `plugin.json` describe the new skill and the version.
+
 ## 0.4.0 — 2026-12-12
 
 Posting through F&O's standard journals, custom services and batch jobs reworked, and the lessons from building a product's first two phases, each in the skill where an agent needs it, with its symptom and fix. The lessons were observed on a 10.0.46 cloud-hosted dev environment with demo data, not on a UDE; each one says so.
