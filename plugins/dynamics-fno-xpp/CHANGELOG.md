@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 — 2026-12-16
+
+### Changed
+
+- **`fno-service-account.py` always keeps System user on the account.** Before, it made the account's roles exactly `--role` and removed System user, which F&O gives every new user, so a plain rerun took System user away from an account set up to keep it. Now the roles are `--role` plus System user, whatever roles are named, and a rerun gives System user back to an account that lost it. On a 10.0.49 UDE, an app user holding only its integration role couldn't render the purchase order report ("RDCE process failed"); with System user as well it could. F&O's own `SysTestSecurityContext` never removes System user from a test user either. Two new tests (199).
+- **`xpp-security`** section 3 says to keep System user on the service account, not to remove it; `fno-contract-tests` and `xpp-custom-services` say the same.
+
 ## 0.5.0 — 2026-12-15
 
 The lessons from building a product's third phase, each in the skill where an agent needs it, and a note on copying a build VM. They were observed on a 10.0.46 cloud-hosted dev VM and on 10.0.49 UDEs, and each says which; behaviour Learn documents is cited.

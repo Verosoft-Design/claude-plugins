@@ -165,7 +165,7 @@ Call JSON operations with `POST` and a JSON body. Learn shows the URL but not th
 
 - OData, JSON custom services and the metadata service use OAuth 2.0: authorization code grant, or client credentials with a secret or a certificate. [Endpoints]
 - Register the client in Microsoft Entra ID with the **Microsoft Dynamics ERP** API (delegated permissions include *Access Dynamics AX Custom Service* and *Access Dynamics AX data*).
-- In F&O, *System administration > Setup > Microsoft Entra applications*: Client ID, name, and a **dedicated service account** as User ID, with only the roles it needs (`scripts/fno-service-account.py`, `fno-contract-tests`).
+- In F&O, *System administration > Setup > Microsoft Entra applications*: Client ID, name, and a **dedicated service account** as User ID, with only the roles it needs and System user (`scripts/fno-service-account.py`, `fno-contract-tests`, `xpp-security` section 3).
 - The token's resource (audience) is the environment URL **without a trailing slash**.
 - On a **dev** environment, the az CLI's delegated token for a user (`az account get-access-token --resource <environment URL>`) works for custom services, OData and the web client, with no app registration (measured on 10.0.46). Calls then run as that user, in that user's default company. Production clients still need their own app registration.
 - Secrets never go in the repo, the model, or a test fixture: use the agent's secret store or environment variables.
