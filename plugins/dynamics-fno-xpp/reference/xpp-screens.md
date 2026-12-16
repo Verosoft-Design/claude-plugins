@@ -164,7 +164,7 @@ The module's own menu (`AxMenu/MyModule.xml`) holds a submenu per section (`AxMe
   - System administrators, and users with the Saved views administrator role, publish views to roles and legal entities [SV].
 - **What a view holds depends on the form** [SV-B]:
   - Views include queries (filters, sorts) on list pages, Simple Lists, the grid of Details Master and Details Transaction forms, and Task single and double pages.
-  - On the details part of those forms, a view holds personalization only, and the same goes for dialogs and workspaces (unless the "Saved views support for workspaces" feature is on).
+  - On the details part of those forms, a view holds personalization only, and so do dialogs and workspaces.
   - A core record on Details Master therefore gets views with filters on its full list.
 - **What a form must do** [SV-B]:
   - **Never call `disableSavedViewsOnForm()`.** It removes the view selector and publishing; Learn says opting out "isn't recommended".
