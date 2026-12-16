@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.6.0 — 2026-12-16
+
+The rule for screens users work in, decided on 2026-12-16 after a product owner's review of a model's first F&O screens, and what building them taught. The rule is stated for any model. Each platform claim cites Microsoft Learn; where Learn is silent, the claim says what was observed on a 10.0.46 dev VM.
+
+### Added
+
+- **`reference/xpp-screens.md`**, the rule and how to build it:
+  - **core records get F&O's full patterns.** A master record takes Details Master, opening in grid view on the full list, and a document with lines takes Details Transaction. The page has every action, filters, saved views and FactBoxes. Records that nest get a tree form, counts users watch become count tiles on an operational workspace, and a fixed filtered list is a menu item with a query on the record's one form;
+  - **every new list or workspace goes in the module's menu**, in its section, with setup tables under Setup, and a new workspace gets a dashboard tile (`NavPaneMenu` extension, with the XML);
+  - **setup tables can stay simple lists**, and F&O's own features come before building your own;
+  - **saved views** (mandatory since 10.0.29): never `disableSavedViewsOnForm()`, no query change after `super()` of `run()` or `executeQuery()`, relative range values such as `(currentUserId())` and `(Day(0))`. A menu item's query wins over the default view, Learn's caveat about secondary list pages applies, and Learn doesn't say what the merge with the default view keeps;
+  - **buttons that open a related list**: `MenuFunction.create` already runs `init()`, so a second `init()` breaks the form. Ranges are locked before `run()`, and nothing touches the query after it; a new row takes the single-value ranges in `OnCreated`, never a `RecId`. Before this, 36 of one model's 72 buttons listed other records' rows under a user's default saved view;
+  - **actions an API also performs** call the same method, and ask the source's questions before it writes.
+- **`xpp-ui-test`: "Related buttons under a default saved view"**:
+  - pin a conflicting default view and click each button;
+  - switch views and reset the filter;
+  - pin a view on the locked field;
+  - create a row in each list that takes new rows.
+  - Pinning works through More > Pin as default. On the dev VM, the Save view as pane's switch left the Standard view as the default, which Learn doesn't describe.
+- **Three review articles** (41 in all; the frontmatter validator reports 0 errors):
+  - `microsoft/knowledge/ui/xpp-forms-keep-saved-views-working.md`, from Learn;
+  - `community/knowledge/ui/xpp-related-list-ranges-locked-before-run.md`, observed on 10.0.46;
+  - `custom/knowledge/ui/vsd-core-records-on-full-patterns.md`, the rule as a house rule for every model.
+
+### Changed
+
+- **`xpp-conventions-forms`** states the rule and points to the new reference. It also loads on `AxMenu`, `AxMenuExtension` and `AxMenuItemDisplay` files, and its description covers designing screens.
+- **`reference/xpp-forms.md`**:
+  - the workspace section uses `WorkspaceOperational` 1.1, whose structure built on 10.0.46; Learn deprecates `TabbedWorkspace`;
+  - a Count tile needs its query on the tile or its menu item;
+  - "start without patterns" now applies only to internal forms;
+  - when unsure of a pattern name, ask the MCP rather than drop the pattern.
+- **`al-to-xpp-porting`**: the Page row becomes rows for core records, documents, trees, role centre cues, page actions with `RunPageLink`, and setup pages. Step 6 of the order of work follows the rule.
+- **`xpp-review`**'s ui domain, the content README, the plugin README, the repo README and `plugin.json` describe the new content and the version.
+
 ## 0.5.1 — 2026-12-16
 
 ### Changed
