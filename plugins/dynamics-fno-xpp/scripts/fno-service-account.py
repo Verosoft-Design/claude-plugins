@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Give a Microsoft Entra app a service account in Dynamics 365 F&O, then call F&O as the app.
 
-The account is an F&O user holding only the roles you name, mapped to the app as in
+The account is an F&O user holding the roles you name and System user, mapped to the app as in
 System administration > Setup > Microsoft Entra applications. Everything goes through F&O's
 standard OData entities (SystemUsers, SecurityRoles, SecurityUserRoleAssociations, SysAADClients)
 as the az CLI user, who must be an F&O system administrator: the token comes from
@@ -26,7 +26,10 @@ Nothing from it is printed; the app is named by --app-name or the file's display
 in memory. The F&O URL may come from FNO_URL instead of --url.
 
 It can be run again: once the app is mapped to the user, a rerun keeps the user's name and settings
-and makes its roles exactly --role (F&O gives a new user the System user role, which goes). A role
+and makes its roles exactly --role plus System user. F&O gives System user to every new user, and the
+account always keeps it, named or not: without it a service account can't render a report (an SSRS
+report answered "RDCE process failed" on 10.0.49), and F&O's own SysTest security context never
+removes it from a test user. A rerun gives it back to an account that lost it. A role
 assigned without legal entities covers every company; one scoped to some companies empties
 cross-company reads (measured on 10.0.46).
 
@@ -53,6 +56,7 @@ import urllib.request
 LOGIN_BASE = 'https://login.microsoftonline.com'
 NETWORK_DOMAIN = 'https://sts.windows.net/'
 SYSADMIN = '-SYSADMIN-'  # the System administrator role's identifier (SecurityRoles, measured on a UDE)
+SYSTEM_USER = 'SYSTEMUSER'  # System user, which F&O gives every new user and the account always keeps
 GIT = 'git'
 
 
@@ -192,7 +196,7 @@ def lit(value):
 
 
 def ensure_account(fno, args, client_id, app_name, caller_upn=None):
-    roles = [r.upper() for r in args.role]
+    roles = list(dict.fromkeys([r.upper() for r in args.role] + [SYSTEM_USER]))
     if SYSADMIN in roles:
         raise SystemExit('a service account never holds System administrator: name the integration role instead')
     found = {}
@@ -216,7 +220,7 @@ def ensure_account(fno, args, client_id, app_name, caller_upn=None):
             raise SystemExit(f'{args.user} is your own F&O user (the az CLI sign-in): pick another --user')
         if not mapped and not args.replace_roles:
             raise SystemExit(f"{args.user} already exists (holding {', '.join(sorted(held)) or 'no role'}) and isn't mapped to this app: "
-                             f"pass --replace-roles to take it over, its roles becoming exactly {', '.join(roles)}")
+                             f"pass --replace-roles to take it over, its roles becoming exactly {', '.join(sorted(roles))}")
         print(f"user {args.user}: exists ({user[0]['UserName']}, company {user[0]['Company']}, enabled {user[0]['Enabled']})")
     else:
         if caller_upn and (args.alias or args.user).lower() == caller_upn:
@@ -271,11 +275,11 @@ def main(argv=None):
     p.add_argument('--alias', help='its alias (new user only; default: the user ID)')
     p.add_argument('--company', default='dat', help='its default company (new user only)')
     p.add_argument('--language', default='en-us', help='its language and help language (new user only)')
-    p.add_argument('--role', action='append', required=True, help='a role identifier it holds (repeat); every other role goes')
+    p.add_argument('--role', action='append', required=True, help='a role identifier it holds (repeat); every other role goes, except System user, which it always keeps')
     p.add_argument('--app-name', help='name on the Entra application record (default: displayName from the file)')
     p.add_argument('--check', help='an F&O path to GET as the app afterwards, e.g. /data/<set>?$top=1')
     p.add_argument('--replace-roles', action='store_true',
-                   help="take over an existing --user that isn't mapped to this app: its roles become exactly --role")
+                   help="take over an existing --user that isn't mapped to this app: its roles become exactly --role and System user")
     args = p.parse_args(argv)
     parsed = urllib.parse.urlsplit(args.url or '')
     if not (parsed.scheme == 'https' and parsed.hostname) and not (parsed.scheme == 'http' and parsed.hostname == '127.0.0.1'):

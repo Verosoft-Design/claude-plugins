@@ -169,14 +169,19 @@ class FakeFnoCase(unittest.TestCase):
 
 
 class ServiceAccountTest(FakeFnoCase):
-    def test_creates_user_with_only_the_role_and_maps_the_app(self):
+    def held(self, user='ContosoSvc'):
+        return {r for (u, r) in self.state['assoc'] if u == user}
+
+    def test_creates_user_with_the_role_and_system_user_and_maps_the_app(self):
         code, out = self.run_script()
         self.assertEqual(code, 0, out)
         self.assertEqual(self.state['users']['ContosoSvc']['Company'], 'dat')
         self.assertEqual(self.state['users']['ContosoSvc']['AccountType'], 'ClaimsUser')
         self.assertEqual(self.state['users']['ContosoSvc']['UserInfo_language'], 'en-us')
-        self.assertEqual({r for (u, r) in self.state['assoc'] if u == 'ContosoSvc'}, {'CONTOSOINTEGRATION'})
-        self.assertIn('removed SYSTEMUSER', out)
+        # F&O gives every new user System user, and the account keeps it.
+        self.assertEqual(self.held(), {'CONTOSOINTEGRATION', 'SYSTEMUSER'})
+        self.assertIn('roles: CONTOSOINTEGRATION, SYSTEMUSER', out)
+        self.assertNotIn('removed', out)
         self.assertEqual(self.state['clients'][CLIENT_ID], {'AADClientId': CLIENT_ID, 'Name': 'Contoso app (dev)', 'UserId': 'ContosoSvc'})
 
     def test_second_run_changes_nothing(self):
@@ -187,6 +192,26 @@ class ServiceAccountTest(FakeFnoCase):
         self.assertEqual(len([c for c in self.state['calls'] if c[0] != 'GET']), before)
         self.assertIn('exists', out)
         self.assertIn('already mapped', out)
+
+    def test_a_rerun_gives_system_user_back(self):
+        # An account an earlier version left without System user gets it back from a plain rerun.
+        self.run_script()
+        self.state['assoc'].discard(('ContosoSvc', 'SYSTEMUSER'))
+        code, out = self.run_script()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.held(), {'CONTOSOINTEGRATION', 'SYSTEMUSER'})
+        self.assertIn(('POST', '/data/SecurityUserRoleAssociations'), self.changes()[-1:])
+
+    def test_system_user_stays_whatever_roles_are_named(self):
+        self.run_script()
+        for roles in (['SYSTEMUSER'], ['CONTOSOINTEGRATION', 'SYSTEMUSER'], ['systemuser', 'CONTOSOINTEGRATION']):
+            with self.subTest(roles=roles):
+                code, out = self.run_script(*[a for r in roles[1:] for a in ('--role', r)], role=roles[0])
+                self.assertEqual(code, 0, out)
+                self.assertIn('SYSTEMUSER', self.held())
+                self.assertEqual(self.held(), {r.upper() for r in roles} | {'SYSTEMUSER'})
+        self.assertNotIn(('DELETE', "/data/SecurityUserRoleAssociations(UserId='ContosoSvc',SecurityRoleIdentifier='SYSTEMUSER')"),
+                         self.state['calls'])
 
     def test_unknown_role_stops_before_any_change(self):
         self.state['roles'].discard('CONTOSOINTEGRATION')
@@ -209,14 +234,16 @@ class ServiceAccountTest(FakeFnoCase):
         self.assertEqual(code, 2, out)
         self.assertIn("already exists (holding CONTOSOINTEGRATION, SYSTEMUSER) and isn't mapped to this app", out)
         self.assertIn('--replace-roles', out)
+        self.assertIn('its roles becoming exactly CONTOSOINTEGRATION, SYSTEMUSER', out)
         self.assertEqual(self.changes(), [])
         self.assertEqual(self.state['clients'], {})
 
     def test_replace_roles_takes_over_an_existing_user(self):
-        self.seed_user('ContosoSvc', 'SYSTEMUSER')
+        self.seed_user('ContosoSvc', 'SYSTEMUSER', 'OLDROLE')
         code, out = self.run_script('--replace-roles')
         self.assertEqual(code, 0, out)
-        self.assertEqual({r for (u, r) in self.state['assoc'] if u == 'ContosoSvc'}, {'CONTOSOINTEGRATION'})
+        self.assertEqual(self.held(), {'CONTOSOINTEGRATION', 'SYSTEMUSER'})
+        self.assertIn('(removed OLDROLE)', out)
         self.assertEqual(self.state['clients'][CLIENT_ID]['UserId'], 'ContosoSvc')
 
     def test_a_system_administrator_is_never_taken_over(self):
