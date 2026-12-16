@@ -2,6 +2,8 @@
 
 Ported from TAG's Cursor rule `fno-forms.mdc` (January 2026). Notes marked **Checked 2026-10-29** were verified on F&O 10.0.46 (see `xpp-core.md`).
 
+This file is the XML. Which pattern a record takes, the module's menu, workspaces, saved views and buttons that open a related list are in `xpp-screens.md`; read it first when designing a screen users work in.
+
 ## Form XML Structure (Critical)
 
 ### Control Type Names
@@ -49,7 +51,7 @@ Sub-patterns used inside forms include `FieldsFieldGroups` 1.1, `ToolbarList` 1.
 
 **Ask the MCP before choosing one:** `object_patterns`, or `get_knowledge` (kind `knowledge`, topic "form patterns"), lists each pattern's required controls. `generate_object` (mode `scaffold:form`) builds a form that satisfies the pattern.
 
-**If unsure:** Remove `<Pattern>` and `<PatternVersion>` elements entirely.
+**If unsure of a name:** ask `object_patterns` rather than invent one. A form without `<Pattern>` and `<PatternVersion>` builds, but a screen users work in takes the pattern its record needs (`xpp-screens.md`, section 1), so leaving the pattern out is only a step while you find the right one.
 
 ### Valid CommandButton Commands
 ```xml
@@ -403,7 +405,7 @@ public class TAGWorkCodes extends FormRun
     <Parts />
 </AxForm>
 ```
-**Recommendation:** Start with simple forms without patterns, add patterns only when needed.
+This shape builds, and suits an internal or test-only form. A form users work in takes its pattern: `SimpleList` for a setup table, the full patterns for a core record (`xpp-screens.md`, section 1).
 
 ---
 
@@ -463,14 +465,16 @@ public class TAGWorkCodes extends FormRun
 
 ---
 
-## Workspace Pattern (TabbedWorkspace)
+## Workspace Pattern (WorkspaceOperational)
+
+**Checked 2026-12-16:** Learn's *Workspace form pattern* calls the operational workspace the standard pattern; `TabbedWorkspace` is deprecated (replace it with Operational workspace w/Tabs), and the old `Workspace` pattern can't be used after 10.0.25. The structure below built and passed best practices on 10.0.46. When to add a workspace and how its count tiles work: `xpp-screens.md`, section 4.
 
 ### Workspace Form Structure
 ```xml
 <Design>
     <Caption xmlns="">Asset Health Workspace</Caption>
-    <Pattern xmlns="">TabbedWorkspace</Pattern>
-    <PatternVersion xmlns="">1.0</PatternVersion>
+    <Pattern xmlns="">WorkspaceOperational</Pattern>
+    <PatternVersion xmlns="">1.1</PatternVersion>
     <Style xmlns="">Workspace</Style>
     <ViewEditMode xmlns="">View</ViewEditMode>
     <ShowDeleteButton xmlns="">No</ShowDeleteButton>
@@ -480,14 +484,14 @@ public class TAGWorkCodes extends FormRun
 
 ### Workspace Sections
 ```
-TabbedWorkspace
-  -> Tab (FormTabControl1)
-       -> TabPage (WorkSpace)
-            -> Tab (PanoramaBody) [Style=FastTabs, ExtendedStyle=tab_simpleFastTab]
-                 -> TabPage (TabSummary) [Pattern=SectionTiles]
-                 -> TabPage (TabTabbedList) [Pattern=SectionTabbedList]
-                 -> TabPage (TabRelatedLinks) [Pattern=SectionRelatedLinks]
+Design [Pattern=WorkspaceOperational 1.1, Style=Workspace]
+  -> Tab (PanoramaBody) [ExtendedStyle=tab_simpleFastTab]
+       -> TabPage (SummarySection) [Pattern=SectionTiles 1.1, ExtendedStyle=workspace_tileLayout]: tile buttons
+       -> TabPage (TabbedLists) [Pattern=SectionTabbedList 1.1]
+            -> Tab (TabbedList) [Style=VerticalTabs]: one TabPage per list, each holding a form part
+       -> TabPage (LinksSection) [Pattern=SectionRelatedLinks 1.1]: menu function buttons, Style=Link
 ```
+Every section has a caption (Learn: "All sections must have a title").
 
 ### KPI Tiles in Workspace
 Use `TileButtonControl` extension:
@@ -638,6 +642,8 @@ Controls in `FieldsFieldGroups` pattern tabs must use defaults (SizeToContent):
 | `NormalImage` | Icon (Manage, Warning, Error, Recent) |
 | `Size` | Wide, Normal |
 | `Type` | Count (shows record count) |
+
+A Count tile needs its query on the tile or on its menu item, or the tile cache can't serve it (Learn, *Build operational workspaces*). The display menu item that carries the same query opens the filtered list and is also that list's menu entry (`xpp-screens.md`, sections 4 and 5). A workspace's tile on the dashboard has no query (section 6 there).
 
 ---
 

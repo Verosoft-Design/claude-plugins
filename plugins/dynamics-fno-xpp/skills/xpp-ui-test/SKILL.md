@@ -1,6 +1,6 @@
 ---
 name: xpp-ui-test
-description: Check Dynamics 365 Finance and Operations changes in the real web client with Playwright. Open a form by menu item with an Entra token as a bearer header (no password, no MFA prompt; verified on a 10.0.46 dev VM), read its grid and fields, check lookups show codes instead of RecIds, click actions and read the infolog. Use after changing forms, form extensions, menu items, lookups or anything a user clicks through, and to reproduce bugs reported as click paths.
+description: Check Dynamics 365 Finance and Operations changes in the real web client with Playwright. Open a form by menu item with an Entra token as a bearer header (no password, no MFA prompt; verified on a 10.0.46 dev VM), read its grid and fields, check lookups show codes instead of RecIds, click actions and read the infolog, and check that buttons opening a related list keep their filter under a user's default saved view. Use after changing forms, form extensions, menu items, lookups or anything a user clicks through, and to reproduce bugs reported as click paths.
 argument-hint: "[menu item or form] [what to check]"
 ---
 
@@ -58,6 +58,17 @@ The run on the 10.0.46 dev VM sent the header on every request (`extraHTTPHeader
    - a button opens the right form for the selected record.
 5. **Read the message bar and infolog** after each action; errors appear there, not as exceptions.
 6. **Leave the data as you found it,** or use a test company. Don't post or delete in shared demo data unless the user asked. Rows written through OData show in the form, which makes a quick end-to-end check.
+
+## Related buttons under a default saved view
+
+A button that opens a list filtered to the current record can work under the Standard view and still fail under a user's default view. On a 10.0.46 dev VM, 36 of one model's 72 such buttons listed other records' rows until their ranges were locked before `run()` (`${CLAUDE_PLUGIN_ROOT}/reference/xpp-screens.md`, section 8). Learn doesn't describe this, so check it in the browser:
+
+1. **Pin a conflicting view.** On each target list, save a view with a filter that shows another record's row (for example "ID begins with" another record's ID) and pin it as the default through the view selector: More > Pin as default. Learn says the Save view as pane's Pin as default option does the same, but on the dev VM that switch, confirmed, left the Standard view as the default.
+2. **Click each button** from a record whose rows the view's filter excludes. The list must show none of the other record's rows: the view's filter applies on top of the record's range. A list that shows the other record's row, or opens another record, lost the range.
+3. **Switch views on each list:** to the Standard view, to another saved view, and Advanced filter > Reset. Each must still show only the record's rows.
+4. **Pin a view that filters the locked field itself** on another record's value. This is Learn's example of a query merge incompatibility. Observed: the form opened with no message, and both filters applied.
+5. **New rows.** On a list that takes new rows, create one, find it in the locked list (it took the link's values), and delete it.
+6. **Clean up.** Delete the views you saved, and say which buttons you checked.
 
 ## Evidence
 

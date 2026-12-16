@@ -12,7 +12,7 @@ paths:
 
 **The repository's own conventions win.** Read its `CLAUDE.md` or `AGENTS.md` first (`/fno-init` writes one). Then sample 2–3 neighbouring objects in the same `Ax*` folder before creating or renaming anything: prefix, naming, labels, property style. The rules below come from TAG's Cursor rules (January 2026), corrected against F&O 10.0.46 on 2026-10-29. They apply where the repo has nothing more specific.
 
-Folder-specific rules load on their own: `xpp-conventions-tables` (AxTable, AxTableExtension, AxEdt), `xpp-conventions-forms` (AxForm, AxFormExtension, AxTile), `xpp-conventions-enums` (AxEnum) and `xpp-conventions-classes` (AxClass).
+Folder-specific rules load on their own: `xpp-conventions-tables` (AxTable, AxTableExtension, AxEdt), `xpp-conventions-forms` (AxForm, AxFormExtension, AxTile, AxMenu, AxMenuExtension, AxMenuItemDisplay), `xpp-conventions-enums` (AxEnum) and `xpp-conventions-classes` (AxClass).
 
 ## Must-haves
 
@@ -74,7 +74,8 @@ Its data (`scripts/xpp_xml_facts.json`) comes from 143,603 standard XML files on
 | --- | --- |
 | Core rules: principles, layout, naming, what to create, XML rules, hard stops | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-core.md` |
 | Tables, relations, delete actions, RecId EDTs, indexes | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-tables.md` |
-| Forms: structure, patterns, controls, extensions, workspaces, tiles | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-forms.md` |
+| Screens users work in: which pattern a record takes, workspaces and count tiles, the module's menu and dashboard, saved views, related-list buttons | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-screens.md` |
+| Forms XML: structure, patterns, controls, extensions, workspaces, tiles | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-forms.md` |
 | Enums | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-enums.md` |
 | X++ patterns: event handlers, CoC, prepopulation, selects, form control access | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-classes.md` |
 | XML templates | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-templates.md` |

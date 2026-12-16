@@ -31,7 +31,7 @@ Build the index: every `XQ/{custom,community,microsoft}/knowledge/<domain>/*.md`
 | Domain | Looks at |
 | --- | --- |
 | performance | selects, loops, set-based statements, display methods, table cache settings, form preloading |
-| ui | form `init`/`executeQuery`, ranges, form patterns, raw RecIds on forms |
+| ui | form `init`/`executeQuery`, ranges, form patterns and which one a core record takes, raw RecIds on forms, saved views, buttons that open a related list |
 | error-handling | transactions, `try`/`catch` inside `ttsbegin` |
 | data-modeling | keys, indexes, relations and delete actions, EDTs, extension width |
 | extensibility | Chain of Command shape and `next`, extension naming and targets, no in-place changes |
