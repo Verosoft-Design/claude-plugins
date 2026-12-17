@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0 — 2026-12-17
+
+A UI polish step before merge, as Alexis decided on 2026-12-17 after TAG-3371: Mobi's reworked Create Work Permit Template builder shipped on 12-16 with boxes in boxes, side stripes, tabs on borders, button soup and modes that lose your place. It had tests and no screenshots, and the 0.6.0 reviewer, which graded only the diff, would have passed most of it.
+
+- **The polish checklist,** new `ui-polish.md`: 14 rules written as what a screenshot or a click-through shows, from the TAG-3371 report. No box in a box; no side stripe; tabs on space, in one row; one row, one centre line; a chrome budget; full-height panes, one container; modes keep your place; edit where you click; a toolbar budget, one button language, one save; work on the object; the first screen says the next step; product words; one model per concept; the proof is in the PR. It covers every app in the mobi monorepo (Mobi, Trax, Verovia, Hub and the rest), for people and bots. BC pages are out of scope.
+- **Rework or small tweak,** decided in the UI fit check and written in the spec and the PR. A small tweak is exactly one of these, with the layout unchanged: copy, one control, or a style fix that moves nothing. Everything else is a rework, and when unsure it's a rework. The reviewer checks the class against the before and after screenshots.
+- **A rework gets the polish step, which blocks G5:**
+  - impeccable's `polish` pass, from the app's `DESIGN.md`. Without one (`apps/mobi` today), it polishes against the checklist and the neighbouring screens and says so in the PR, which doesn't write the `DESIGN.md`.
+  - the screenshot set as images in the PR: each mode at 390 and 1440 px, hover, empty, error, and the before.
+  - a preview while the PR is a draft: `deploy-mobi` on Mobi; Hub deploys every branch; Trax and Verovia have no branch preview, so the reviewer uses the PR's head on localhost.
+  - the one outside reviewer grades every rule on the screenshots and on a click-through of the preview, and every failed rule is blocking.
+
+  A small tweak gets the checklist only: before and after screenshots, and the reviewer grades the rules on them. Only failures the tweak itself causes are blocking.
+- **The reviewer never grades a screen from the diff.** When screenshots or the preview are missing, it returns the list before any verdict, and the same reviewer does its one pass once they arrive. Still one review, no loops, no second reviewer.
+- **Impeccable is required for screen work** in the mobi apps: install it before building a screen. Only a failed install falls back to the checklist, and the PR says why. The UI fit check holds mockups to the rules a picture can show. The spec, major design and PR templates gain the class and the `Polish:` lines. The G5 row and comment carry the polish step.
+- **Evals:** new `polish-rework-blocks-merge`, `polish-small-tweak-checklist-only` and `reviewer-asks-for-screenshots`.
+
 ## 0.6.0 — 2026-12-17
 
 Stricter, as Alexis asked on 2026-12-17: agents went too fast and weren't critical enough.

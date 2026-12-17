@@ -19,5 +19,5 @@
 ## 5. Checks
 
 - **Code structure:** <where the change goes; the existing modules, helpers and components it reuses, by path; anything new it adds, and why nothing existing does the job.>
-- **UI fit:** <each new or changed Mobi screen, its closest neighbouring screens, and how it matches them.>
+- **UI fit:** <each new or changed screen in a mobi app, its closest neighbouring screens, and how it matches them; its class, rework or small tweak, and why (`ui-polish.md`).>
 - **Feature sense:** <who uses it and why; the nearest thing the product already does, and why this isn't a duplicate.>

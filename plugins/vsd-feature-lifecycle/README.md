@@ -18,7 +18,8 @@ The Verosoft feature lifecycle for Business Central (AL) and Mobi work. Its one 
 4. **It grills, checks and stops at named gates** for approval, mostly the issue's assignee:
    - every feature and major change gets a grill, however small: the agent looks the facts up itself and recommends an answer to each question, and the assignee decides. Only an approver's plain "no questions" skips it;
    - before any code, the spec records three checks: code structure, UI fit with the neighbouring screens, and whether the feature makes sense. One that doesn't is pushed back, not built;
-   - after the build, one fresh reviewer grades the diff once; the agent fixes the blocking findings, with no review loop.
+   - after the build, one fresh reviewer grades the diff once; the agent fixes the blocking findings, with no review loop;
+   - a new or reworked screen in a mobi app gets a polish step before merge: impeccable's polish pass, screenshots of every changed state in the PR, and the reviewer grades them and a click-through of the PR's preview against a 14-rule checklist ([`ui-polish.md`](skills/feature-lifecycle/ui-polish.md)). A small tweak (copy, one control, or a style fix that moves nothing) gets the checklist only.
 
 It works the same way for a person in Claude Code or Cursor and for an agent driven from Linear.
 
@@ -77,13 +78,13 @@ To check that a headless run loaded it, run `claude -p ... --output-format strea
 
 ### Companions (recommended, not required)
 
-Each step calls these skills when they're installed, and carries on with plain instructions when they aren't:
+Each step calls these skills when they're installed, and carries on with plain instructions when they aren't. Impeccable is the exception: screen work in the mobi apps installs it first.
 
 ```sh
 claude plugin install superpowers@claude-plugins-official        # writing-plans, TDD, debugging, verification
 claude plugin install mattpocock-skills@claude-plugins-official  # grilling for every feature, codebase-design for the structure check
 claude plugin install business-central-al@verosoft-design --scope local   # in AL repos
-claude plugin marketplace add pbakaus/impeccable && claude plugin install impeccable@impeccable   # screens in the mobi apps: mockups, UI, finish review
+claude plugin marketplace add pbakaus/impeccable && claude plugin install impeccable@impeccable   # required for screens in the mobi apps: mockups, UI, finish review, polish
 ```
 
 For Codex, install impeccable with `npx impeccable install -y --providers=codex` instead.

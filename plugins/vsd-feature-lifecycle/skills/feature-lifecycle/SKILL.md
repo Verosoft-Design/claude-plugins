@@ -7,7 +7,7 @@ description: "Start, size and run Verosoft dev work in Business Central (AL) and
 
 Every piece of Verosoft dev work (Business Central/AL in tag-bc or other AL repos, and the mobi monorepo) goes through the same lifecycle, scaled to its size. This skill sizes the work, runs the steps that size needs, and stops at the gates. The files next to this one hold the detail. Read each one only when you reach it.
 
-**Paths:** every path in this skill's files (`steps/…`, `templates/…`, `scripts/…`, `gates.md`, `checks.md`, `../lifecycle-release/…`) is relative to this skill's folder, the base directory shown when the skill loads. Commands written with `<skill folder>` run from the repo root, with that folder's full path filled in.
+**Paths:** every path in this skill's files (`steps/…`, `templates/…`, `scripts/…`, `gates.md`, `checks.md`, `ui-polish.md`, `../lifecycle-release/…`) is relative to this skill's folder, the base directory shown when the skill loads. Commands written with `<skill folder>` run from the repo root, with that folder's full path filled in.
 
 ## 0. Studio mode
 
@@ -24,10 +24,10 @@ Studio mode is on only when the environment has `VSD_LIFECYCLE_MODE=studio`, or 
 - **Companion plugins.** Steps call these skills when they're installed:
   - superpowers (writing-plans, test-driven-development, systematic-debugging, verification-before-completion);
   - mattpocock-skills (grilling, codebase-design);
-  - impeccable, for screens in the mobi apps (mockups and UI);
+  - impeccable, required for screens in the mobi apps (mockups, UI and the polish pass);
   - business-central-al, in AL repos.
 
-  If one is missing, name it with its install line and carry on with the step's plain instructions:
+  If one is missing, name it with its install line and carry on with the step's plain instructions. Impeccable is the exception: install it before building a screen (`steps/build.md`).
   - `claude plugin install superpowers@claude-plugins-official`
   - `claude plugin install mattpocock-skills@claude-plugins-official`
   - `npx impeccable install -y --providers=claude,codex --global --no-hooks`
@@ -104,6 +104,9 @@ When you say what comes next (a plan, or after resuming), name what the rest of 
 - **Grill every feature and major change,** however small, and when an approver asked for it, and wait for the assignee's answers (`steps/spec.md`).
 - **Check before building:** code structure, UI fit and feature sense go into the spec (`checks.md`). A feature that makes no sense stops at `needs a decision`, with your reasons, before any code.
 - **One outside review, no loops.** One fresh reviewer subagent grades the finished diff on a rubric; you fix its blocking findings once, with no re-review, and list the rest in the PR (`steps/prove.md`).
+- **Polish before merge.** Each changed screen in a mobi app is a rework or a small tweak (`ui-polish.md`).
+  - **A rework gets the polish step:** impeccable's polish pass, then the full screenshot set in the PR. The outside reviewer grades it and a click-through of the PR's preview against the checklist. It blocks G5.
+  - **A small tweak gets the checklist only.**
 - **UI test rounds with tester subagents** when several screens or flows change, and for major work. One lane per area or role. Testers only use the app and report numbered findings with screenshots. You triage and fix them, in at most two rounds (`steps/prove.md`).
 
 ## 5. Gates
