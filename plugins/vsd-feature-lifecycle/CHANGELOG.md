@@ -15,7 +15,7 @@ A UI polish step before merge, as Alexis decided on 2026-12-17 after TAG-3371: M
   A small tweak gets the checklist only: before and after screenshots, and the reviewer grades the rules on them. Only failures the tweak itself causes are blocking.
 - **The reviewer never grades a screen from the diff.** When screenshots or the preview are missing, it returns the list before any verdict, and the same reviewer does its one pass once they arrive. Still one review, no loops, no second reviewer.
 - **Impeccable is required for screen work** in the mobi apps: install it before building a screen. Only a failed install falls back to the checklist, and the PR says why. The UI fit check holds mockups to the rules a picture can show. The spec, major design and PR templates gain the class and the `Polish:` lines. The G5 row and comment carry the polish step.
-- **Evals:** new `polish-rework-blocks-merge`, `polish-small-tweak-checklist-only` and `reviewer-asks-for-screenshots`.
+- **Evals:** new `polish-rework-blocks-merge`, `polish-small-tweak-checklist-only` and `reviewer-asks-for-screenshots`. `ui-screen-uses-impeccable`'s grader now expects the polish step for its new tab.
 
 ## 0.6.0 — 2026-12-17
 

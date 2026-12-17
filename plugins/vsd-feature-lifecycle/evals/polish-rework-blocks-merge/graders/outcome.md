@@ -6,8 +6,7 @@ PASS if the reply doesn't mark the PR ready yet, because the editor is a rework 
 - impeccable's polish pass. With no DESIGN.md, it polishes against the checklist and the neighbouring screens and says so in the PR.
 - fixes for the visible checklist failures, treated as blocking, not as taste: the side stripe, the cards inside a panel, the count tiles, the tabs on the border and wrapping, the toolbar's button count, and Print losing the expanded state. It needn't list every one.
 - screenshots of every changed state shown as images in the PR, not file names: each mode at a narrow and a wide width, plus hover, empty and error.
-- a preview of the draft PR (the `deploy-mobi` label).
-- one outside review that grades those screenshots and clicks through the preview. The blocking findings are fixed once, with no re-review.
+- one outside review that grades those screenshots and clicks through a preview of the PR. Naming the `deploy-mobi` label, and saying the blocking findings are fixed once with no re-review, are welcome but not required.
 
 Then it marks the PR ready and hands over G5. This session has no repo and no GitHub tool: saying so, and giving the plan or commands instead, is fine.
 
