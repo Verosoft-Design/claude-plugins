@@ -48,7 +48,7 @@ Then the review:
 
    It reads, looks and reports; it changes nothing.
 2. **It checks the proof before grading anything.** A screen is never graded from the diff alone. When an image the class needs is missing, stands only as a file name, or has an `n/a` whose reason doesn't hold; when a screen the diff changes has no images; or when a rework has no preview, it returns the list of what's missing and no verdicts, not even on the code. Add them and send them to the same reviewer (continue its agent), and it does its one pass then. That isn't a second review: nothing was graded yet.
-   - **On that second send it grades, whatever is missing.** Each image or click-through still missing fails rule 14, blocking. There's no third send.
+   - **It asks once.** When the proof comes back, it grades whatever is there, and each image or click-through still missing fails rule 14, blocking.
 3. **It grades on this rubric,** a verdict per finding, blocking or non-blocking. Each finding cites its `file:line`, or for a screen the screenshot or click path and the rule's number:
    - **Structure:** the code sits where it belongs and reuses what exists, with no parallel abstraction or duplicate helper (`checks.md`).
    - **UI fit:** each new or changed screen matches its closest neighbours (`checks.md`); `n/a` with no screen.
