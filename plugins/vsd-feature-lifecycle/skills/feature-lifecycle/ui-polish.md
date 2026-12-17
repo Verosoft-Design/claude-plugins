@@ -14,7 +14,7 @@ Classify each changed screen by what its before and after screenshots show:
 
 When unsure, it's a rework. A tweak that grows past the list during the build is a rework from then on. Write the class and its reason in the spec's UI fit check; a bug's screen is classified in the PR.
 
-## The proof, in this order
+## Before the outside review, in this order
 
 1. **impeccable's finish review,** once, at the end of the build (`steps/build.md`). Apply every fix it gives for UI fit; apply the others or list them in `## Concerns`. It doesn't run again.
 2. **A rework: impeccable's `polish`** on each reworked screen, from the app's `DESIGN.md`.
@@ -33,7 +33,7 @@ A small tweak skips steps 2 and 4: no polish pass, no screenshot set, no preview
 
 ## A rework's polish step blocks G5
 
-A rework merges only after its polish step, for every approver, the assignee's own work included. Nobody approves past it, and there's no waiver. The PR stays a draft and no G5 comment goes out until:
+A rework merges only after its polish step, for every approver, the assignee's own work included. Nobody approves past it, and there's no waiver. The PR isn't marked ready and no G5 comment goes out until:
 
 - impeccable's polish ran, or the PR says why it didn't;
 - the full screenshot set is in the PR;
@@ -62,7 +62,7 @@ The reviewer (`steps/prove.md`) gets this file, the PR's screenshots and, for a 
 - **A Mobi preview** sits behind Vercel's sign-in. Send the project's automation bypass key as the `x-vercel-protection-bypass` header, never printing it: `vercel api "/v9/projects/mobi?slug=verosoft-design"`, the `protectionBypass` entry with scope `automation-bypass`. Then sign in as the e2e member, as `apps/mobi/e2e/pages/login.ts` does.
 - **Without `vercel` access to the team,** that key can't be read: click through the PR's head on localhost, signed in as `steps/prove.md` "UI testing" says, and the PR says so.
 
-1. **Proof first.** A screen is never graded from the diff alone. When an image the class needs is missing or stands only as a file name, an `n/a` reason doesn't hold, a screen the diff changes has no images, or a rework has no preview, the reviewer returns the list of what's missing and nothing else: no verdicts, not even on the code, and no findings or hints. The author adds them and sends them to the same reviewer (continue its agent), which does its one pass then. That isn't a second review: nothing was graded yet.
+1. **Proof first.** A screen is never graded from the diff alone. When an image the class needs is missing or stands only as a file name, an `n/a` reason doesn't hold, a screen the diff changes has no images, or a rework has no preview, the reviewer returns the list of those missing items and nothing else: no verdicts, not even on the code, and no findings or hints. The author adds them and sends them to the same reviewer (continue its agent), which does its one pass then. That isn't a second review: nothing was graded yet.
    - **It asks once, and only before its first verdict.** When the proof comes back, it grades whatever is there, and each image or click-through still missing fails rule 14, blocking. A reviewer that has given verdicts is done: nothing is sent back to it.
 2. **The class,** against the screenshots and the diff: a tweak that shows more than its class says is a rework, blocking, and the polish step runs.
 3. **Every rule,** pass or fail per changed screen, each finding citing its screenshot or click path and the rule's number:
