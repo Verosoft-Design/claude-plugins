@@ -10,7 +10,7 @@ Classify each changed screen by what its before and after screenshots show:
   - **copy:** labels, messages, a heading's text;
   - **one control** added, removed or changed;
   - **a style fix that moves nothing:** a colour, a font weight, an icon, a radius.
-- **Rework:** everything else, whatever moved, appeared, disappeared or changed size: a new screen, dialog, panel, tab or mode; a region added, moved or resized; two controls or more; a new layout or component.
+- **Rework:** everything else. Lay the before and after side by side: when anything besides that copy, control or style fix moved, appeared, disappeared or changed size, it's a rework. For example, a new screen, dialog, panel, tab or mode; a region added, moved or resized; two controls or more; a new layout or component.
 
 When unsure, it's a rework. A tweak that grows past the list during the build is a rework from then on. Write the class and its reason in the spec's UI fit check; a bug's screen is classified in the PR.
 
