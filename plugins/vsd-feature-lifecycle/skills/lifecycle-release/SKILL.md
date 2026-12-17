@@ -1,6 +1,6 @@
 ---
 name: lifecycle-release
-description: Cut one version's release notes and stop for G6. For mobi, run mobi's `bun run release:mobi` step on a release branch and open the `chore(release): mobi <version>` PR; for tag, gather tag-bc's unreleased entries into notes ready to paste into Hub.
+description: Cut one version's release notes and stop for G6. For mobi, run mobi's `bun run release:mobi` step on a release branch and open the `chore(release): mobi <version>` PR; for tag, gather tag-bc's unreleased entries into notes ready to paste into Hub, with what was made obsolete or removed in the AL app since the previous release.
 argument-hint: "[tag|mobi] [version]"
 disable-model-invocation: true
 ---
@@ -59,8 +59,26 @@ Mobi has its own release step in mobi. Its `docs/release-notes/MOBI-RELEASES.md`
    python3 "<skill folder>/release_notes.py" gather --dir docs/release-notes --product tag --version <version> > /tmp/release-notes-tag-<version>.md
    ```
 
-   If it reports invalid entries, list them, fix them (or ask the PR author), and run it again. Show the drafted notes.
-2. **Check them for customer names:**
+   If it reports invalid entries, list them, fix them (or ask the PR author), and run it again.
+2. **Add what was made obsolete or removed** in the AL app since the previous release, for consultants and partners:
+
+   ```bash
+   python3 "<skill folder>/al_obsoletions.py" --version <version> >> /tmp/release-notes-tag-<version>.md
+   ```
+
+   It compares `App/` at the previous release's tag (the newest `x.y.z.w` tag lower than `<version>`; pass `--since <tag>` for another) with `HEAD`, resolving `#if` with each side's `preprocessorSymbols`, and appends two sections:
+
+   - **Obsolete since \<tag\>:** every object or member that became `ObsoleteState = Pending` (procedures: a new `[Obsolete(...)]`), with what replaces it as its `ObsoleteReason` says.
+   - **Removed since \<tag\>:** every object or member that became `ObsoleteState = Removed`, and every object, table field, key, enum value or public procedure deleted outright.
+
+   Then check each line in the code, never guessing:
+
+   - **A replacement** taken from the reason ("Replaced by datetime", "Use assignments") names the real field, object or procedure when the code shows it: find it in the object, or in the commit that marked the member (`git log -S'ObsoleteState' -- "<file>"`), and write its name, such as `field 14006601 "Starting Datetime"`.
+   - **"No replacement found." ⚠** stays only when the code shows none. Look first. Keep the flag and list those lines for G6: Stéphane decides what they say.
+   - **A deleted line** may be a rename (a page control or a procedure whose parameters changed): check the diff, and drop the line when the member lives on under its new name.
+
+   It prints nothing when nothing changed. Show the drafted notes.
+3. **Check them for customer names:**
 
    ```bash
    python3 "<skill folder>/../feature-lifecycle/scripts/check_customer_names.py" /tmp/release-notes-tag-<version>.md
@@ -68,12 +86,12 @@ Mobi has its own release step in mobi. Its `docs/release-notes/MOBI-RELEASES.md`
 
    - **Exit 1:** reword every line it lists, then check again.
    - **Exit 2:** there's no names list on this machine. Say so.
-3. **G6 Release: Stéphane approves** the notes and the release (Alexis can approve any release). Ask in the chat if the approver is here. Otherwise, post the drafted notes as a comment for `@stephane.levert` and stop. Never apply the notes before that approval.
-4. **After approval,** move the entries and commit them in a PR (repo rules from `AGENTS.md`):
+4. **G6 Release: Stéphane approves** the notes and the release (Alexis can approve any release). Ask in the chat if the approver is here. Otherwise, post the drafted notes as a comment for `@stephane.levert` and stop. Never apply the notes before that approval.
+5. **After approval,** move the entries and commit them in a PR (repo rules from `AGENTS.md`):
 
    ```bash
    python3 "<skill folder>/release_notes.py" gather --dir docs/release-notes --product tag --version <version> --apply
    ```
 
-   The files move to `docs/release-notes/<version>/`.
-5. **Say where to paste the notes.** Until Hub has a write API, a person pastes them in the "TAG release notes" document in Hub's Documentation Management, with one entry per version.
+   The files move to `docs/release-notes/<version>/`. Save the obsolete and removed sections, as approved, to `docs/release-notes/<version>/OBSOLETE.md` in the same PR.
+6. **Say where to paste the notes,** the obsolete and removed sections included. Until Hub has a write API, a person pastes them in the "TAG release notes" document in Hub's Documentation Management, with one entry per version.
