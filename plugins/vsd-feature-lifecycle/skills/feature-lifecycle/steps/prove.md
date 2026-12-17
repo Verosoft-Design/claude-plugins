@@ -21,17 +21,19 @@ Every size ends with the outside review below.
 
 When the code is written and the tests pass, one fresh reviewer grades the branch, once.
 
-1. **Start one reviewer subagent** that wrote none of the code. Give it the branch's full diff against `origin/main`, the spec with its `## Checks` (the Linear issue for a bug), this skill's `checks.md`, and the repo's rules (`AGENTS.md`, `docs/agents/*`). It reads and reports; it changes nothing.
-2. **It grades the diff on this rubric,** a verdict per finding, blocking or non-blocking, each with its `file:line`:
+**When a screen in a mobi app changes, read `ui-polish.md` first:** what the screen gets before the review, in order, and how the reviewer grades it.
+
+1. **Start one reviewer subagent** that wrote none of the code. Give it the branch's full diff against `origin/main`, the spec with its `## Checks` (the Linear issue for a bug), this skill's `checks.md`, and the repo's rules (`AGENTS.md`, `docs/agents/*`). When a screen changes, also give it `ui-polish.md`, the PR's screenshots and, for a rework, the preview. It reads, looks and reports; it changes nothing.
+2. **It grades on this rubric,** a verdict per finding, blocking or non-blocking, each with its `file:line`. When a screen changes, it checks the proof before grading anything, the code included (`ui-polish.md`, "The outside review of a screen").
    - **Structure:** the code sits where it belongs and reuses what exists, with no parallel abstraction or duplicate helper (`checks.md`).
    - **UI fit:** each new or changed screen matches its closest neighbours (`checks.md`); `n/a` with no screen.
+   - **UI polish:** the class and every rule, as `ui-polish.md` says; `n/a` with no screen.
    - **Feature sense:** the diff does what the spec's why needs, for the people it names, and duplicates nothing the product already does.
    - **Spec and repo rules:** every decision in the spec is built as decided, and the repo's rules hold.
-3. **Fix the blocking findings, once,** then re-run the tests. That's the end of the review: the reviewer doesn't run again, and nothing else reviews the fixes.
+3. **Fix the blocking findings, once,** then re-run the tests and retake the screenshots the fixes changed. That's the end of the review: the reviewer doesn't run again, and nothing else reviews the fixes.
 4. **List every finding you don't fix** in the PR description's `## Concerns`, with its area, its verdict and why.
 
 - **In AL repos, `bcq-review` runs once too,** before the reviewer. Its checks may run as subagents. Fix each finding, or say in the PR description why not. It doesn't run again after the fixes.
-- **A screen built with impeccable gets its finish review once,** before the reviewer. Apply every fix it gives for UI fit; apply the others or list them in `## Concerns`. It doesn't run again.
 - The PR's own reviews come after: the Verovia Review code and security reviews on the agent server, and the person who merges at G5.
 
 ## UI testing in the mobi monorepo apps (Mobi, Hub, Trax, Verovia)
@@ -53,11 +55,12 @@ Any bug with UI steps, and any feature that changes a screen, is proven in the *
 4. **Feature: walk the flow.**
    - Go through the UX flow from the spec and the approved mockup as a user would, start to finish.
    - Include the edge cases the spec names: empty states, errors, permissions.
-   - Take a screenshot of each key screen.
+   - Take a screenshot of each key screen. For a reworked screen, take its full screenshot set (`ui-polish.md`) on this walk.
 5. **Screenshots for the reviewer,** in two places, because mobi is private and GitHub's mobile app can't show images stored in the repo:
    - **On the Linear issue:** upload each one with the Linear MCP tools: `prepare_attachment_upload`, then PUT the file's raw bytes with the signed headers verbatim, then `create_attachment_from_upload`, one file at a time. Then show them as images, using each upload's `assetUrl`, in the **top-level** lifecycle comment that hands the work over (the G5 comment for a bug or feature): under **Before** and **After** for a bug, one per key screen for a feature. Never in Linear's agent-session thread, which the issue's comments don't show (`gates.md`, "Never in the agent-session thread"). Linear's apps show them to anyone signed in, phone included.
    - **In the repo:** commit them to `docs/pr-assets/<PR number>/` and show them in the PR description's Screenshots section (open the PR as a draft first to get the number). Add a link to the Linear issue there, for anyone reading on a phone.
-   - Keep them few and small.
+     - Embed each one by its blob URL, pinned to the commit that added it: `![<state>](https://github.com/<owner>/<repo>/blob/<commit sha>/docs/pr-assets/<PR number>/<file>?raw=true)`, never a `raw.githubusercontent.com` link or a branch name.
+   - Keep them small. On Linear, one per key screen is enough, even for a rework.
    - BC screenshots (`al-ui-test`, UI test rounds on BC pages) go to the same two places.
 6. **Committed browser tests:** add a Playwright test (in the app's `e2e/`) only when the flow is already in that app's e2e suite, or for major work. Otherwise the committed test is a unit or integration test, and the walkthrough is the UI proof.
 

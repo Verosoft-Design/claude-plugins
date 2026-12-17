@@ -8,7 +8,7 @@ A gate is a point where the work stops and waits for a named person. It works th
 | G2 Spec | The spec and its grill questions are written | The assignee | — | yes, unless an approver bypasses the grill (step 2) | yes, each grilling round |
 | G3 Design | A Mobi mockup is ready (approved with the spec when they're ready together), or the approver says none is needed | The assignee (the team weighs in for major) | — | yes, if there's a Mobi screen | yes |
 | G4 Customer data | Anything that reads a customer environment or uses customer data | Stéphane (Alexis on Verovia) | — | yes, if needed | yes, if needed |
-| G5 Merge | The PR is ready, with the reviews and CI green | The assignee | yes | yes | yes |
+| G5 Merge | The PR is ready, with the reviews and CI green, and a reworked screen's polish step done (`ui-polish.md`) | The assignee | yes | yes | yes |
 | G6 Release | Shipping to customers | Stéphane (Alexis on Verovia) | yes | yes | yes |
 
 ## Who can approve

@@ -1,6 +1,6 @@
 # The three checks
 
-Every feature and major change runs these before any code, written into the spec's `## Checks` (`steps/spec.md`). The outside reviewer grades the diff on them again (`steps/prove.md`). Each check names what it compared: files by path, screens by name.
+Every feature and major change runs these before any code, written into the spec's `## Checks` (`steps/spec.md`). The outside reviewer grades the work on them again, screens on their screenshots (`steps/prove.md`). Each check names what it compared: files by path, screens by name.
 
 ## Code structure
 
@@ -18,9 +18,10 @@ For each new or changed screen, open its closest neighbouring screens (the same 
 
 - **The same components:** shadcn controls only in the mobi monorepo apps, never a native input, select or textarea.
 - **The one card standard:** a record's fields show in the app's shared card, never in a card made for this screen.
-- **Quiet, step by step:** the fewest controls at rest, the rest revealed one step at a time.
+- **Quiet, step by step:** the fewest controls at rest, the rest revealed one step at a time, never hiding the main action behind a mode.
 - **The real product world:** the app's own pages, data and `DESIGN.md`, never a generic canvas.
 - **One set of patterns:** an idea borrowed from another product is redrawn in the app's own components, never mixed in as it came.
+- **The polish checklist** (`ui-polish.md`): each changed screen's class, rework or small tweak, with its reason; the mockup passes every rule a picture can show.
 
 The screen reads as a sibling of its neighbours, never a Frankenstein screen. A mockup from any tool (Open Design, Claude Design, impeccable, your own HTML) passes this check before anyone is asked to approve it: fix it to match first. BC pages are `n/a`: BC dictates its own UI.
 

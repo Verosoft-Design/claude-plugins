@@ -36,4 +36,4 @@
 
 ## Screenshots
 
-<For UI changes.>
+<For UI changes: first the `Polish:` lines (`ui-polish.md`), then the images, never file names, each embedded by its blob URL pinned to a commit (`steps/prove.md`). A state the screen can't have reads `n/a: <why>`.>

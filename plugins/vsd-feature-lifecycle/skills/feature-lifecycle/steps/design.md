@@ -1,6 +1,6 @@
 # Step 4: Design (only when a Mobi screen is added or changed)
 
-A small feature that only tweaks an existing screen (spacing, sizes, wording, a setting on an existing page) skips the mockup: screenshots of the built screen in the PR show it.
+A small feature that only changes spacing, sizes, wording or a setting on an existing page skips the mockup: screenshots of the built screen in the PR show it. Skipping the mockup doesn't skip polish (`ui-polish.md`).
 
 BC pages never get a design step, because BC dictates its own UI.
 
@@ -8,8 +8,8 @@ BC pages never get a design step, because BC dictates its own UI.
 
 1. **Make the mockup** in Open Design (the `open-design` MCP server) or Claude Design, whichever is reachable.
    - Open Design only connects while its app or service runs. When its MCP server doesn't answer, use the next option.
-   - **Whatever tool makes it, the mockup passes the UI fit check** (`checks.md`) before the approver sees it: compare it with its neighbouring screens, fix it to match them, and write that comparison in the spec's `## Checks`.
-   - **If neither tool is reachable, make a quick mockup yourself.** Write one static HTML page per screen, in the spec folder at `mockups/<screen>.html`. Design it with the impeccable skill when it's installed: it reads the app's `PRODUCT.md` and `DESIGN.md`.
+   - **Whatever tool makes it, the mockup passes the UI fit check** (`checks.md`) before the approver sees it: compare it with its neighbouring screens and the polish checklist (`ui-polish.md`), fix it to match, and write that comparison in the spec's `## Checks`.
+   - **If neither tool is reachable, make a quick mockup yourself.** Write one static HTML page per screen, in the spec folder at `mockups/<screen>.html`. Design it with the impeccable skill (`steps/build.md` installs it): it reads the app's `PRODUCT.md` and `DESIGN.md`.
      - Give it the app's own look: copy the Tailwind classes, component markup, colors and spacing of the screen it changes, or of the closest existing screen.
      - Screenshot each page at desktop and phone width with a headless browser (`agent-browser`, or Playwright).
      - Attach the screenshots to the Linear issue and commit the HTML with the spec.

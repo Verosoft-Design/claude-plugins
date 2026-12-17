@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.7.0 — 2026-12-17
+
+A UI polish step before merge, as Alexis decided on 2026-12-17 after the TAG-3371 report: Mobi's reworked Create Work Permit Template builder (built under TAG-2604, mobi #2706) shipped on 12-16 with boxes in boxes, side stripes, tabs on borders, button soup and modes that lose your place. It had tests and no screenshots, and the 0.6.0 reviewer, which graded only the diff, would have passed most of it.
+
+- **The polish checklist,** new `ui-polish.md`: 14 rules written as what a screenshot or a click-through shows. No box in a box; no side stripe; tabs on space, in one row; one row, one centre line; a chrome budget; full-height panes, one container; modes keep your place; edit where you click; a toolbar budget, one button language, one save; work on the object; the first screen says the next step; product words; one model per concept; the proof is in the PR. A neighbouring screen that fails a rule doesn't excuse it. It covers every app in the mobi monorepo (Mobi, Trax, Verovia, Hub and the rest), for people and bots. BC pages are out of scope.
+  - The numbers: at most two rows of any kind above the first content (a header, a toolbar, a tab row, a switch, a help line), at most 7 controls in a toolbar row (a segmented group counts one per option), at most two tab rows per screen.
+  - A switch that changes what a pane shows counts as a tab row, and a click-to-add item drawn as a card counts as a box.
+- **Rework or small tweak,** decided in the UI fit check and written in the spec and the PR. A small tweak is exactly one of these, with the layout unchanged: copy, one control, or a style fix that moves nothing. Everything else is a rework, and when unsure it's a rework. The reviewer checks the class against the screenshots and the diff.
+- **A rework gets the polish step, which blocks G5** for every approver, with no waiver:
+  - impeccable's `polish` pass, after its finish review, from the app's `DESIGN.md`. Without one (`apps/mobi` today), impeccable polishes against the checklist and the neighbouring screens and the PR says so, which doesn't write the `DESIGN.md`.
+  - the screenshot set as images in the PR, embedded by blob URL pinned to a commit: each mode at the app's narrowest width (390 px on a phone) and 1440 px, hover, empty, error, and the before. A state the screen can't have is `n/a: <why>`.
+  - a preview while the PR is a draft: `deploy-mobi` on Mobi; Hub deploys every branch; Trax and Verovia have no branch preview, so the reviewer uses the PR's head on localhost, as it does without `vercel` access to the team.
+  - the one outside reviewer grades every rule on the screenshots and on a click-through of the preview, and every failed rule is blocking.
+
+  A small tweak gets the checklist only: before and after screenshots, and the reviewer grades the rules on them. Only failures the tweak itself causes are blocking.
+- **The reviewer never grades a screen from the diff.** When the proof is missing, it returns the list with no verdicts or hints, and the same reviewer does its one pass once it arrives. It asks once, and only before its first verdict: when the proof comes back it grades, and anything still missing fails rule 14. Still one review, no loops, no second reviewer.
+- **`ui-polish.md` is the one home for screen work:** the class, the steps before the review in order (finish review, polish, screenshots, preview, `Polish:` lines), the G5 block, the screenshot set, the reviewer's proof check and preview sign-in, and the 14 rules. Every pointer to it applies only when a screen changes, so a bug or feature without one never loads it, and `steps/prove.md` stays close to its 0.6.0 size. `SKILL.md` gains one line and drops section 5's copy of section 1's approver rules, so the fired skill is no longer than 0.6.0's.
+- **Impeccable is required for screen work** in the mobi apps. On a person's machine the agent asks before installing it. Only a failed or declined install falls back to the checklist, and the PR says why. The UI fit check holds mockups to the rules a picture can show, and "quiet, step by step" never hides the main action behind a mode. The spec, major design and PR templates gain the class and the `Polish:` lines. The G5 row and comment carry the polish step.
+- **Evals:** new `polish-rework-blocks-merge`, `polish-small-tweak-checklist-only`, `polish-tweak-label-is-rework` (an author calls a restyle and a moved toolbar a small tweak) and `reviewer-asks-for-screenshots`, which fails a reviewer that gives any verdict before the proof arrives. `ui-screen-uses-impeccable`'s grader expects the polish step for its new tab, a rework, and doesn't count the polish pass or the author's own checklist pass as a second review.
+- **No Cursor mirror:** Verosoft no longer uses Cursor, so the README drops its Cursor section and releases no longer sync `cursor-plugin-marketplace`.
+
 ## 0.6.0 — 2026-12-17
 
 Stricter, as Alexis asked on 2026-12-17: agents went too fast and weren't critical enough.
