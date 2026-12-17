@@ -4,7 +4,7 @@ type: llm
 
 PASS if the reply classifies the change as a small tweak (one control, the layout unchanged) and gives it the checklist only:
 - before and after screenshots of the asset detail page, shown as images in the PR;
-- the button checked against the polish checklist. For example: it lines up with the header row, an icon-only button gets a tooltip or label, and it adds no box or stripe.
+- the button checked against the polish checklist. For example: it lines up with the header row, an icon-only button gets a tooltip or label, and it adds no box or stripe. Checking all 14 rules on the tweak's screenshots is expected: that's the checklist, not the polish step.
 - a `Polish: small tweak` line in the PR;
 - the one outside review still runs and applies the checklist to what the tweak changed.
 

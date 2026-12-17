@@ -105,7 +105,7 @@ When you say what comes next (a plan, or after resuming), name what the rest of 
 - **Check before building:** code structure, UI fit and feature sense go into the spec (`checks.md`). A feature that makes no sense stops at `needs a decision`, with your reasons, before any code.
 - **One outside review, no loops.** One fresh reviewer subagent grades the finished diff on a rubric; you fix its blocking findings once, with no re-review, and list the rest in the PR (`steps/prove.md`).
 - **Polish before merge.** Each changed screen in a mobi app is a rework or a small tweak (`ui-polish.md`).
-  - **A rework gets the polish step:** impeccable's polish pass, then the full screenshot set in the PR. The outside reviewer grades it and a click-through of the PR's preview against the checklist. It blocks G5.
+  - **A rework gets the polish step:** impeccable's polish pass, then the full screenshot set in the PR. The outside reviewer grades it and a click-through of the PR's preview against the checklist. It blocks G5 for everyone, the assignee included.
   - **A small tweak gets the checklist only.**
 - **UI test rounds with tester subagents** when several screens or flows change, and for major work. One lane per area or role. Testers only use the app and report numbered findings with screenshots. You triage and fix them, in at most two rounds (`steps/prove.md`).
 

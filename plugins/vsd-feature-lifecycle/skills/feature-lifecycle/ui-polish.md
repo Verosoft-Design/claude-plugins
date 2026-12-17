@@ -26,11 +26,11 @@ The test: lay the before and after side by side. When anything besides text, one
 Write the class and its reason in the spec's UI fit check, and in the PR as one line: `Polish: rework` or `Polish: small tweak (one control: the Copy button)`. The reviewer checks the class against the screenshots.
 
 - **A rework gets the polish step:**
-  - impeccable's polish pass;
+  - impeccable's polish pass, from the app's `DESIGN.md`. Without one, it polishes against this checklist and the neighbouring screens, and the PR says so;
   - the full screenshot set below, in the PR;
   - the reviewer grades every rule on the screenshots and on a click-through of the PR's preview.
 
-  It blocks G5 Merge (`steps/prove.md`).
+  It blocks G5 Merge for everyone, the assignee's own work included (`steps/prove.md`).
 - **A small tweak gets the checklist only:** before and after screenshots of the changed screen at the wide width, with every rule checked on them.
 
 ## The screenshot set

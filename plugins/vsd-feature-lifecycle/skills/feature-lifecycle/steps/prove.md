@@ -28,7 +28,7 @@ When the code is written and the tests pass, one fresh reviewer grades the branc
      - **No `DESIGN.md`** (`apps/mobi` today): polish against `ui-polish.md` and the closest neighbouring screens, and write in the PR: `No DESIGN.md in apps/<app>: polished against the checklist and <the neighbouring screens>`. A separate job writes the app's `DESIGN.md`, so this PR doesn't.
      - **Impeccable won't install:** say so in the PR, with the error, and polish against the checklist and the neighbours.
   2. **Take the screenshot set** in `ui-polish.md`. Go through its 14 rules yourself, fix what fails, and retake what changed.
-  3. **Put the screenshots in the draft PR** as images (step 5 below says where).
+  3. **Put the screenshots in the draft PR** as images (where: "UI testing" below, its step 5).
   4. **Give the PR a preview:**
      - **Mobi:** add `deploy-mobi` while the PR is still a draft. A workflow comments the preview URL on the PR after a few minutes.
      - **Hub:** deploys every branch.
@@ -60,13 +60,13 @@ Then the review:
 4. **Fix the blocking findings, once,** then re-run the tests and retake the screenshots the fixes changed. That's the end of the review: the reviewer doesn't run again, and nothing else reviews the fixes.
 5. **List every finding you don't fix** in the PR description's `## Concerns`, with its area, its verdict and why.
 
-**The polish step blocks G5.** For a rework, the PR isn't marked ready and no G5 comment goes out until all of this is done:
+**The polish step blocks G5,** for every approver, the assignee's own work included: a rework merges only after it. It isn't a gate anyone approves past. For a rework, the PR isn't marked ready and no G5 comment goes out until all of this is done:
 - impeccable's polish ran, or the PR says why it didn't;
 - the full screenshot set is in the PR;
 - the reviewer graded the screenshots and the preview;
 - every blocking finding is fixed.
 
-When someone asks to merge earlier, give them what's left on that list, and keep the PR a draft.
+When someone asks to merge earlier, give them what's left on that list, and keep the PR a draft. Offer to do the next item on the list, never to merge as it stands.
 
 - **In AL repos, `bcq-review` runs once too,** before the reviewer. Its checks may run as subagents. Fix each finding, or say in the PR description why not. It doesn't run again after the fixes.
 - **A screen built with impeccable gets its finish review once,** before the reviewer. Apply every fix it gives for UI fit; apply the others or list them in `## Concerns`. It doesn't run again.
