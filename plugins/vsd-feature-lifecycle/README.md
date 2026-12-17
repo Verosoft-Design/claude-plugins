@@ -21,7 +21,7 @@ The Verosoft feature lifecycle for Business Central (AL) and Mobi work. Its one 
    - after the build, one fresh reviewer grades the diff once; the agent fixes the blocking findings, with no review loop;
    - a new or reworked screen in a mobi app gets a polish step before merge: impeccable's polish pass, screenshots of every changed state in the PR, and the reviewer grades them and a click-through of the PR's preview against a 14-rule checklist ([`ui-polish.md`](skills/feature-lifecycle/ui-polish.md)). A small tweak (copy, one control, or a style fix that moves nothing) gets the checklist only.
 
-It works the same way for a person in Claude Code or Cursor and for an agent driven from Linear.
+It works the same way for a person in Claude Code or Codex and for an agent driven from Linear.
 
 | Size | Spec | Design | Build | Prove | Docs |
 | --- | --- | --- | --- | --- | --- |
@@ -94,10 +94,6 @@ For Codex, install impeccable with `npx impeccable install -y --providers=codex`
 ```sh
 bash scripts/install-codex.sh   # copies the skills from the installed plugin into ~/.codex/skills
 ```
-
-### Cursor
-
-The Cursor marketplace (`Verosoft-Design/cursor-plugin-marketplace`) carries a mirror. It's synced from a tagged release of this plugin and never edited by hand.
 
 ## Customer names
 
