@@ -7,7 +7,7 @@ description: "Start, size and run Verosoft dev work in Business Central (AL) and
 
 Every piece of Verosoft dev work (Business Central/AL in tag-bc or other AL repos, and the mobi monorepo) goes through the same lifecycle, scaled to its size. This skill sizes the work, runs the steps that size needs, and stops at the gates. The files next to this one hold the detail. Read each one only when you reach it.
 
-**Paths:** every path in this skill's files (`steps/…`, `templates/…`, `scripts/…`, `gates.md`, `checks.md`, `ui-polish.md`, `../lifecycle-release/…`) is relative to this skill's folder, the base directory shown when the skill loads. Commands written with `<skill folder>` run from the repo root, with that folder's full path filled in.
+**Paths:** every path in this skill's files (`steps/…`, `templates/…`, `scripts/…`, `gates.md`, `checks.md`, `../lifecycle-release/…`) is relative to this skill's folder, the base directory shown when the skill loads. Commands written with `<skill folder>` run from the repo root, with that folder's full path filled in.
 
 ## 0. Studio mode
 
@@ -24,10 +24,10 @@ Studio mode is on only when the environment has `VSD_LIFECYCLE_MODE=studio`, or 
 - **Companion plugins.** Steps call these skills when they're installed:
   - superpowers (writing-plans, test-driven-development, systematic-debugging, verification-before-completion);
   - mattpocock-skills (grilling, codebase-design);
-  - impeccable, required for screens in the mobi apps (mockups, UI and the polish pass);
+  - impeccable, for screens in the mobi apps (mockups and UI), required: screen work installs it first (`steps/build.md`);
   - business-central-al, in AL repos.
 
-  If one is missing, name it with its install line and carry on with the step's plain instructions. Impeccable is the exception: it's installed before building a screen, with the person's yes on their own machine (`steps/build.md`).
+  If one is missing, name it with its install line and carry on with the step's plain instructions:
   - `claude plugin install superpowers@claude-plugins-official`
   - `claude plugin install mattpocock-skills@claude-plugins-official`
   - `npx impeccable install -y --providers=claude,codex --global --no-hooks`
@@ -104,14 +104,14 @@ When you say what comes next (a plan, or after resuming), name what the rest of 
 - **Grill every feature and major change,** however small, and when an approver asked for it, and wait for the assignee's answers (`steps/spec.md`).
 - **Check before building:** code structure, UI fit and feature sense go into the spec (`checks.md`). A feature that makes no sense stops at `needs a decision`, with your reasons, before any code.
 - **One outside review, no loops.** One fresh reviewer subagent grades the finished diff on a rubric; you fix its blocking findings once, with no re-review, and list the rest in the PR (`steps/prove.md`).
-- **Polish before merge.** Each changed screen in a mobi app is a rework or a small tweak, and a rework's polish step blocks G5 for everyone, the assignee included. What each class gets, and the 14 rules: `ui-polish.md`.
+- **Polish before merge:** each changed screen in a mobi app is a rework or a small tweak, and a rework's polish step blocks G5 for every approver (`ui-polish.md`).
 - **UI test rounds with tester subagents** when several screens or flows change, and for major work. One lane per area or role. Testers only use the app and report numbered findings with screenshots. You triage and fix them, in at most two rounds (`steps/prove.md`).
 
 ## 5. Gates
 
 Gates G1 to G6 and the two hand-offs ("needs a mockup", "needs a BC test run") are in `gates.md`. Read it the first time you reach a gate. In short:
 
-- The issue's assignee passes G1, G2, G3 and G5, also on their own work; the team lead does when nobody is assigned. The team lead (Alexis on Verovia, Stéphane on every other team) or Alexis can pass any gate. G4 and G6 are Stéphane's (`@stephane.levert`) on every team but Verovia, and Alexis's (`@alexisturgeon`) on Verovia; Alexis can pass them anywhere.
+- Who passes each gate is in section 1.
 - **Facts are yours, decisions are theirs.** Settle what the code, the issue and the repo's rules answer yourself. The G2 comment carries the spec, the grill questions with your recommendations, the mockup when a screen changes, and every later approval you can foresee. The answers approve it (`gates.md`).
 - **An approver's own request counts** for the size (G1) and the design (G3). It skips the grill (G2) only when they say plainly that no questions are needed; "implement it" still gets the grill (`steps/spec.md`).
 - Anyone else, or an agent, posts the lifecycle comment on the issue, mentioning the gate's approver, and stops.

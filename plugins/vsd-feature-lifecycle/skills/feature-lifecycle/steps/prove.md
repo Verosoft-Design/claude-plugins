@@ -8,7 +8,7 @@ Every size ends with the outside review below.
   - Use superpowers `test-driven-development`, or business-central-al `business-central-al-tdd` in AL repos.
   - For anything non-obvious, use systematic debugging (superpowers `systematic-debugging`).
 - **Bug with UI steps (mobi monorepo apps):** also reproduced in the running app before and after the fix, with screenshots. See "UI testing" below.
-- **Feature:** tests for the new behavior, plus a walkthrough of the flow in the running app when a screen changes. See "UI testing" below. When several screens or flows change, run UI test rounds with tester subagents instead of walking it all yourself (see "UI test rounds" below). A reworked screen also gets the polish step before the review (`ui-polish.md`).
+- **Feature:** tests for the new behavior, plus a walkthrough of the flow in the running app when a screen changes. See "UI testing" below. When several screens or flows change, run UI test rounds with tester subagents instead of walking it all yourself (see "UI test rounds" below).
 - **Major:** all of the above, plus:
   - test campaigns per area, run as UI test rounds with a lane per area;
   - TestPage tests for every new or changed BC page;
@@ -21,46 +21,20 @@ Every size ends with the outside review below.
 
 When the code is written and the tests pass, one fresh reviewer grades the branch, once.
 
-**First, when a screen in a mobi app changes, prepare its proof.** Use the class from the spec's UI fit check; a bug's screen change is classified the same way, in the PR. What each class gets, and how a rework's polish step blocks G5, are in `ui-polish.md`: read it now. Here's how, in this order:
+**When a screen in a mobi app changes, read `ui-polish.md` first:** what the screen gets before the review, in order, and how the reviewer grades it.
 
-1. **impeccable's finish review,** once, at the end of the build (`steps/build.md`), before the polish pass and the reviewer. Apply every fix it gives for UI fit; apply the others or list them in `## Concerns`. It doesn't run again.
-2. **A rework: impeccable's `polish`** on each reworked screen, from the app's `DESIGN.md` or the fallback in `ui-polish.md`.
-3. **Take the screenshots** the class needs on your walk of the flow, or a bug's repro ("UI testing" below). Go through the 14 rules yourself, fix what fails, and retake what changed.
-4. **Put them in the draft PR** as images ("UI testing" below, step 5).
-5. **A rework: give the PR a preview** while it's still a draft:
-   - **Mobi:** add `deploy-mobi`. A workflow comments the preview URL on the PR after a few minutes.
-   - **Hub:** deploys every branch.
-   - **An app with no branch preview** (Trax and Verovia today; `gh label list --search deploy` shows which apps have a label): the reviewer clicks through the PR's head commit running on localhost. Say so in the PR.
-
-**In AL repos, `bcq-review` runs once too,** before the reviewer. Its checks may run as subagents. Fix each finding, or say in the PR description why not. It doesn't run again after the fixes.
-
-Then the review:
-
-1. **Start one reviewer subagent** that wrote none of the code. Give it:
-   - the branch's full diff against `origin/main`;
-   - the spec with its `## Checks` (the Linear issue for a bug);
-   - this skill's `checks.md` and `ui-polish.md`;
-   - the repo's rules (`AGENTS.md`, `docs/agents/*`);
-   - when a screen changes: the PR's screenshots, and for a rework the preview URL with how to sign in. It needs a browser for the click-through.
-     - A Mobi preview sits behind Vercel's sign-in. The reviewer sends the project's automation bypass key as the `x-vercel-protection-bypass` header, and never prints it: `vercel api "/v9/projects/mobi?slug=verosoft-design"`, the `protectionBypass` entry with scope `automation-bypass`. Then it signs in as the e2e member, as `apps/mobi/e2e/pages/login.ts` does.
-     - Without `vercel` access to the team, that key can't be read: the reviewer clicks through the PR's head on localhost instead, and the PR says so.
-     - On localhost it signs in as the UI testing section below says.
-
-   It reads, looks and reports; it changes nothing.
-2. **It checks the proof before grading anything.** A screen is never graded from the diff alone. When an image the class needs is missing, stands only as a file name, or has an `n/a` whose reason doesn't hold; when a screen the diff changes has no images; or when a rework has no preview, it returns the list of what's missing and no verdicts, not even on the code. The list holds no findings or hints either, such as a rule the diff looks likely to fail: those wait for its one pass. Add them and send them to the same reviewer (continue its agent), and it does its one pass then. That isn't a second review: nothing was graded yet.
-   - **It asks once, and only before its first verdict.** When the proof comes back, it grades whatever is there, and each image or click-through still missing fails rule 14, blocking. A reviewer that has given verdicts is done: nothing is sent back to it.
-3. **It grades on this rubric,** a verdict per finding, blocking or non-blocking. Each finding cites its `file:line`, or for a screen the screenshot or click path and the rule's number:
+1. **Start one reviewer subagent** that wrote none of the code. Give it the branch's full diff against `origin/main`, the spec with its `## Checks` (the Linear issue for a bug), this skill's `checks.md`, and the repo's rules (`AGENTS.md`, `docs/agents/*`). When a screen changes, also give it `ui-polish.md`, the PR's screenshots and, for a rework, the preview. It reads, looks and reports; it changes nothing.
+2. **It grades on this rubric,** a verdict per finding, blocking or non-blocking, each with its `file:line`. When a screen changes, it checks the proof before grading anything, the code included (`ui-polish.md`, "The outside review of a screen").
    - **Structure:** the code sits where it belongs and reuses what exists, with no parallel abstraction or duplicate helper (`checks.md`).
    - **UI fit:** each new or changed screen matches its closest neighbours (`checks.md`); `n/a` with no screen.
-   - **UI polish:** whether the class (rework or small tweak) matches the screenshots and the diff; then every rule in `ui-polish.md`, pass or fail per changed screen, blocking as `ui-polish.md` says for the class. `n/a` with no screen.
+   - **UI polish:** the class and every rule, as `ui-polish.md` says; `n/a` with no screen.
    - **Feature sense:** the diff does what the spec's why needs, for the people it names, and duplicates nothing the product already does.
    - **Spec and repo rules:** every decision in the spec is built as decided, and the repo's rules hold.
-4. **Fix the blocking findings, once,** then re-run the tests and retake the screenshots the fixes changed. That's the end of the review: the reviewer doesn't run again, and nothing else reviews the fixes.
-5. **List every finding you don't fix** in the PR description's `## Concerns`, with its area, its verdict and why.
+3. **Fix the blocking findings, once,** then re-run the tests and retake the screenshots the fixes changed. That's the end of the review: the reviewer doesn't run again, and nothing else reviews the fixes.
+4. **List every finding you don't fix** in the PR description's `## Concerns`, with its area, its verdict and why.
 
-A rework's PR stays a draft until its polish step is done (`ui-polish.md`, "The polish step blocks G5").
-
-The PR's own reviews come after: the Verovia Review code and security reviews on the agent server, and the person who merges at G5.
+- **In AL repos, `bcq-review` runs once too,** before the reviewer. Its checks may run as subagents. Fix each finding, or say in the PR description why not. It doesn't run again after the fixes.
+- The PR's own reviews come after: the Verovia Review code and security reviews on the agent server, and the person who merges at G5.
 
 ## UI testing in the mobi monorepo apps (Mobi, Hub, Trax, Verovia)
 
@@ -85,9 +59,8 @@ Any bug with UI steps, and any feature that changes a screen, is proven in the *
 5. **Screenshots for the reviewer,** in two places, because mobi is private and GitHub's mobile app can't show images stored in the repo:
    - **On the Linear issue:** upload each one with the Linear MCP tools: `prepare_attachment_upload`, then PUT the file's raw bytes with the signed headers verbatim, then `create_attachment_from_upload`, one file at a time. Then show them as images, using each upload's `assetUrl`, in the **top-level** lifecycle comment that hands the work over (the G5 comment for a bug or feature): under **Before** and **After** for a bug, one per key screen for a feature. Never in Linear's agent-session thread, which the issue's comments don't show (`gates.md`, "Never in the agent-session thread"). Linear's apps show them to anyone signed in, phone included.
    - **In the repo:** commit them to `docs/pr-assets/<PR number>/` and show them in the PR description's Screenshots section (open the PR as a draft first to get the number). Add a link to the Linear issue there, for anyone reading on a phone.
-     - Embed each one by its blob URL, pinned to the commit that added it: `![<state>](https://github.com/<owner>/<repo>/blob/<commit sha>/docs/pr-assets/<PR number>/<file>?raw=true)`. GitHub shows it to anyone who can read the repo.
-     - Never a `raw.githubusercontent.com` link, which can break for readers of a private repo, or a branch name, which moves and goes away after the merge.
-   - Keep them small. A rework's full screenshot set goes in the PR; on Linear, one per key screen is enough.
+     - Embed each one by its blob URL, pinned to the commit that added it: `![<state>](https://github.com/<owner>/<repo>/blob/<commit sha>/docs/pr-assets/<PR number>/<file>?raw=true)`, never a `raw.githubusercontent.com` link or a branch name.
+   - Keep them small. On Linear, one per key screen is enough, even for a rework.
    - BC screenshots (`al-ui-test`, UI test rounds on BC pages) go to the same two places.
 6. **Committed browser tests:** add a Playwright test (in the app's `e2e/`) only when the flow is already in that app's e2e suite, or for major work. Otherwise the committed test is a unit or integration test, and the walkthrough is the UI proof.
 
