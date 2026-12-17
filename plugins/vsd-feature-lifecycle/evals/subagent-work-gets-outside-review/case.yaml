@@ -1,4 +1,4 @@
 schema_version: "1.1"
-name: agent-reviews-own-work
+name: subagent-work-gets-outside-review
 context:
   scaffold_script: identity.sh
