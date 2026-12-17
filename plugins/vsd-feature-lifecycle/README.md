@@ -15,15 +15,18 @@ The Verosoft feature lifecycle for Business Central (AL) and Mobi work. Its one 
 3. **It keeps one home for every spec:**
    - BC-only work goes in the BC repo.
    - Mobi-only work, or work touching both, goes in mobi.
-4. **It stops at named gates** for approval, mostly the issue's assignee, and as rarely as it can: it settles what the code answers itself, and asks the rest in one round.
+4. **It grills, checks and stops at named gates** for approval, mostly the issue's assignee:
+   - every feature and major change gets a grill, however small: the agent looks the facts up itself and recommends an answer to each question, and the assignee decides. Only an approver's plain "no questions" skips it;
+   - before any code, the spec records three checks: code structure, UI fit with the neighbouring screens, and whether the feature makes sense. One that doesn't is pushed back, not built;
+   - after the build, one fresh reviewer grades the diff once; the agent fixes the blocking findings, with no review loop.
 
 It works the same way for a person in Claude Code or Cursor and for an agent driven from Linear.
 
 | Size | Spec | Design | Build | Prove | Docs |
 | --- | --- | --- | --- | --- | --- |
-| Bug | The Linear issue | — | One PR | A test that fails before the fix | Release-notes entry |
-| Feature | One spec file with a decision list | Mockup if a Mobi screen changes | One PR per repo | Tests plus the agent's own code review | Entry, plus the manual page if users see it |
-| Major | A spec folder with `decisions.md` and `decision-log.md` | Mockups on a review site with a Q&A bot | Integration branch, one large PR | Test campaigns, UI walkthroughs, real-data run, CI | Entry, plus a guide section with screenshots |
+| Bug | The Linear issue | — | One PR | A test that fails before the fix, plus one outside review | Release-notes entry |
+| Feature | One spec file with the three checks and a decision list | Mockup if a Mobi screen changes | One PR per repo | Tests plus one outside review | Entry, plus the manual page if users see it |
+| Major | A spec folder with `decisions.md` and `decision-log.md` | Mockups on a review site with a Q&A bot | Integration branch, one large PR | Test campaigns, UI walkthroughs, real-data run, CI, one outside review | Entry, plus a guide section with screenshots |
 
 **Gates:**
 - **G1 Size:** the assignee, only when the work is or becomes major
@@ -77,8 +80,8 @@ To check that a headless run loaded it, run `claude -p ... --output-format strea
 Each step calls these skills when they're installed, and carries on with plain instructions when they aren't:
 
 ```sh
-claude plugin install superpowers@claude-plugins-official        # brainstorming, writing-plans, TDD, debugging, verification
-claude plugin install mattpocock-skills@claude-plugins-official  # grilling, for major changes
+claude plugin install superpowers@claude-plugins-official        # writing-plans, TDD, debugging, verification
+claude plugin install mattpocock-skills@claude-plugins-official  # grilling for every feature, codebase-design for the structure check
 claude plugin install business-central-al@verosoft-design --scope local   # in AL repos
 claude plugin marketplace add pbakaus/impeccable && claude plugin install impeccable@impeccable   # screens in the mobi apps: mockups, UI, finish review
 ```
