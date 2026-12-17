@@ -30,12 +30,12 @@ Use the business-central-al skills if they're installed:
 
 ## Screens in the mobi apps
 
-Screen work in the mobi apps requires the impeccable skill. When it's missing, install it first (the line in `SKILL.md` section 1).
+Screen work in the mobi apps requires the impeccable skill. When it's missing, install it first with the line in `SKILL.md` section 1. It installs for every project on the machine, so on a person's machine ask them first; on the agent server, install it.
 
 - **Build each new or changed screen with impeccable,** from the approved mockup (or like the existing screens, after a waiver). It reads the app's `PRODUCT.md` and `DESIGN.md`.
 - **The screen matches its neighbours and the polish checklist,** as the spec's UI fit check says (`checks.md`, `ui-polish.md`).
-- **Its finish review runs once,** and its UI-fit fixes are required. A reworked screen then gets the polish step before the outside review (`steps/prove.md`).
-- **Only when impeccable won't install,** build against the checklist and the neighbouring screens, and say in the PR why impeccable didn't run.
+- **Its finish review runs once,** and its UI-fit fixes are required. A reworked screen then gets the polish step before the outside review (`ui-polish.md`; the order is in `steps/prove.md`).
+- **Only when impeccable won't install,** or the person says no to installing it, build against the checklist and the neighbouring screens, and say in the PR why impeccable didn't run.
 
 ## Subagents
 

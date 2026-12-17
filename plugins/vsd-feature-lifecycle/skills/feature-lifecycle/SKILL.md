@@ -27,7 +27,7 @@ Studio mode is on only when the environment has `VSD_LIFECYCLE_MODE=studio`, or 
   - impeccable, required for screens in the mobi apps (mockups, UI and the polish pass);
   - business-central-al, in AL repos.
 
-  If one is missing, name it with its install line and carry on with the step's plain instructions. Impeccable is the exception: install it before building a screen (`steps/build.md`).
+  If one is missing, name it with its install line and carry on with the step's plain instructions. Impeccable is the exception: it's installed before building a screen, with the person's yes on their own machine (`steps/build.md`).
   - `claude plugin install superpowers@claude-plugins-official`
   - `claude plugin install mattpocock-skills@claude-plugins-official`
   - `npx impeccable install -y --providers=claude,codex --global --no-hooks`
@@ -104,9 +104,7 @@ When you say what comes next (a plan, or after resuming), name what the rest of 
 - **Grill every feature and major change,** however small, and when an approver asked for it, and wait for the assignee's answers (`steps/spec.md`).
 - **Check before building:** code structure, UI fit and feature sense go into the spec (`checks.md`). A feature that makes no sense stops at `needs a decision`, with your reasons, before any code.
 - **One outside review, no loops.** One fresh reviewer subagent grades the finished diff on a rubric; you fix its blocking findings once, with no re-review, and list the rest in the PR (`steps/prove.md`).
-- **Polish before merge.** Each changed screen in a mobi app is a rework or a small tweak (`ui-polish.md`).
-  - **A rework gets the polish step:** impeccable's polish pass, then the full screenshot set in the PR. The outside reviewer grades it and a click-through of the PR's preview against the checklist. It blocks G5 for everyone, the assignee included.
-  - **A small tweak gets the checklist only.**
+- **Polish before merge.** Each changed screen in a mobi app is a rework or a small tweak, and a rework's polish step blocks G5 for everyone, the assignee included. What each class gets, and the 14 rules: `ui-polish.md`.
 - **UI test rounds with tester subagents** when several screens or flows change, and for major work. One lane per area or role. Testers only use the app and report numbered findings with screenshots. You triage and fix them, in at most two rounds (`steps/prove.md`).
 
 ## 5. Gates
