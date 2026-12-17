@@ -31,8 +31,8 @@ Write the class and its reason in the spec's UI fit check, and in the PR as one 
 
 - **A rework gets the polish step:**
   1. **impeccable's `polish` pass,** from the app's `DESIGN.md`.
-     - **No `DESIGN.md`** (`apps/mobi` today): polish against this checklist and the closest neighbouring screens, and write in the PR: `No DESIGN.md in apps/<app>: polished against the checklist and <the neighbouring screens>`. A separate job writes the app's `DESIGN.md`, so this PR doesn't.
-     - **Impeccable won't install, or the person said no to installing it** (`steps/build.md`): say so in the PR, with the error or their answer, and polish against the checklist and the neighbours.
+     - **No `DESIGN.md`** (`apps/mobi` today): run impeccable's polish against this checklist and the closest neighbouring screens instead, and write in the PR: `No DESIGN.md in apps/<app>: polished against the checklist and <the neighbouring screens>`. A separate job writes the app's `DESIGN.md`, so this PR doesn't.
+     - **Impeccable won't install, or the person said no to installing it** (`steps/build.md`): say so in the PR, with the error or their answer, and polish by hand against the checklist and the neighbours.
   2. **The full screenshot set** below, in the PR as images. Its author goes through every rule on it first, fixes what fails and retakes what changed.
   3. **A preview** of the PR to click through, or the PR's head on localhost for an app without one (`steps/prove.md`).
   4. **The outside reviewer grades every rule** on the screenshots and on a click-through: each mode, then back. Every failed rule is blocking.
