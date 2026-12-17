@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 — 2026-12-17
+
+TAG's release notes list what the AL app retires, as Stéphane asked on 2026-12-17, so consultants and partners see it before they update.
+
+- **`lifecycle-release tag` adds two sections** after the entries, from the new `al_obsoletions.py --version <version>`. It compares tag-bc's AL app (`App/`, or the repository root before the test app split) at the previous release's tag (the newest `x.y.z.w` tag lower than the version, or `--since`) with `HEAD`, resolving `#if` with each side's `preprocessorSymbols`:
+  - **Obsolete since \<tag\>:** objects and members (table and page fields, keys, enum values, actions and other controls) that became `ObsoleteState = Pending`, and procedures with a new `[Obsolete(...)]`. Each line says what replaces it when the `ObsoleteReason` names it ("Replaced by", "Use", "Moved to"), or **No replacement found.** ⚠.
+  - **Removed since \<tag\>:** what became `ObsoleteState = Removed`, and every object, table field, key, enum value or public procedure deleted outright, including one dropped behind `#if not CLEANxx`.
+  - An object marked obsolete or deleted stands for its members. Local and internal procedures, the test app, comments and `ObsoleteState = filter(...)` in table relations are left out.
+- **The agent checks each line in the code:** a replacement names the real field or object (from the object or the commit that marked it), a ⚠ stays only when the code shows none and is listed for G6, and a deleted line that is really a rename is dropped. After approval the two sections are saved to `docs/release-notes/<version>/OBSOLETE.md` with the moved entries.
+- On tag-bc, 14.1.0.0 → 14.2.0.0 gives 21 obsolete lines (8 flagged) and one deleted procedure.
+
 ## 0.7.0 — 2026-12-17
 
 A UI polish step before merge, as Alexis decided on 2026-12-17 after the TAG-3371 report: Mobi's reworked Create Work Permit Template builder (built under TAG-2604, mobi #2706) shipped on 12-16 with boxes in boxes, side stripes, tabs on borders, button soup and modes that lose your place. It had tests and no screenshots, and the 0.6.0 reviewer, which graded only the diff, would have passed most of it.
