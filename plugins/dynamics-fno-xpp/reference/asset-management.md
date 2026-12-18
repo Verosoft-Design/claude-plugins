@@ -1,6 +1,6 @@
 # F&O Asset Management Module Reference
 
-> **Legacy.** TAG doesn't use Asset Management (decision of 2026-12-10): lint XPP019 rejects `EntAsset*` by default. Kept for reading the earlier model only. New work builds its own `TAG*` tables; see `xpp-data-entities` and `al-to-xpp-porting`.
+> **Legacy.** TAG doesn't use Asset Management (decision of 2026-12-10): a project that turns on `denyMicrosoftMaintenance` in `.fno-xpp.json` gets lint XPP019 on every `EntAsset*` name. Kept for reading the earlier model only. New work builds its own `TAG*` tables; see `xpp-data-entities` and `al-to-xpp-porting`.
 
 Ported from TAG's Cursor rule `fno-asset-management.mdc` (January 2026).
 

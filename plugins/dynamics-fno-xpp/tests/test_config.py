@@ -20,23 +20,73 @@ EDMX = '''<?xml version="1.0" encoding="utf-8"?>
 
 
 class ConfigTests(TempTest):
-    def test_default_deny_list(self):
+    def test_nothing_denied_by_default(self):
+        # Microsoft's maintenance objects are a project's own decision: off until it turns the option on.
         cfg = config.load(self.root / 'Pkg' / 'Model' / 'AxTable' / 'X.xml')
+        self.assertEqual((cfg.deny_prefixes, cfg.deny_modules), ([], []))
+        self.assertEqual((cfg.contract_paths, cfg.contract_prefix), ([], ''))
+
+    def test_option_denies_microsoft_maintenance(self):
+        write(self.root / '.fno-xpp.json', json.dumps({'denyMicrosoftMaintenance': True}))
+        cfg = config.load(self.root / 'a' / 'b.xml')
         self.assertEqual(cfg.deny_prefixes, ['EntAsset'])
-        self.assertIsNone(cfg.contract_path)
+        self.assertEqual(cfg.deny_modules, ['EnterpriseAssetManagementAppSuite'])
+        self.assertIn('denyMicrosoftMaintenance', cfg.deny_origin)
+        self.assertEqual(cfg.errors, [])
+
+    def test_option_adds_to_deny_prefixes(self):
+        write(self.root / '.fno-xpp.json', json.dumps({'denyMicrosoftMaintenance': True, 'denyPrefixes': ['Foo', 'entasset']}))
+        cfg = config.load(self.root / 'a' / 'b.xml')
+        self.assertEqual(cfg.deny_prefixes, ['Foo', 'entasset'], 'a prefix the project already lists is not doubled')
+        self.assertIn('denyPrefixes', cfg.deny_origin)
+        self.assertIn('denyMicrosoftMaintenance', cfg.deny_origin)
+        write(self.root / '.fno-xpp.json', json.dumps({'denyMicrosoftMaintenance': False, 'denyPrefixes': ['Foo']}))
+        cfg = config.load(self.root / 'a' / 'b.xml')
+        self.assertEqual((cfg.deny_prefixes, cfg.deny_modules), (['Foo'], []))
+
+    def test_option_must_be_a_boolean(self):
+        for value in ('yes', 1, None, []):
+            with self.subTest(value=value):
+                write(self.root / '.fno-xpp.json', json.dumps({'denyMicrosoftMaintenance': value}))
+                cfg = config.load(self.root / 'a' / 'b.xml')
+                self.assertTrue(any('denyMicrosoftMaintenance must be true or false' in e for e in cfg.errors), cfg.errors)
+                self.assertEqual(cfg.deny_prefixes, [])
+
+    def test_option_from_the_environment_wins(self):
+        write(self.root / '.fno-xpp.json', json.dumps({'denyMicrosoftMaintenance': True}))
+        with patch.dict(os.environ, {'FNO_XPP_DENY_MICROSOFT_MAINTENANCE': '0'}):
+            self.assertEqual(config.load(self.root / 'a' / 'b.xml').deny_prefixes, [])
+        write(self.root / '.fno-xpp.json', json.dumps({}))
+        with patch.dict(os.environ, {'FNO_XPP_DENY_MICROSOFT_MAINTENANCE': '1'}):
+            cfg = config.load(self.root / 'a' / 'b.xml')
+        self.assertEqual(cfg.deny_prefixes, ['EntAsset'])
+        self.assertIn('FNO_XPP_DENY_MICROSOFT_MAINTENANCE', cfg.deny_origin)
+        with patch.dict(os.environ, {'FNO_XPP_DENY_MICROSOFT_MAINTENANCE': 'maybe'}):
+            cfg = config.load(self.root / 'a' / 'b.xml')
+        self.assertTrue(any('FNO_XPP_DENY_MICROSOFT_MAINTENANCE' in e for e in cfg.errors), cfg.errors)
+
+    def test_contract_prefix_and_several_files(self):
+        write(self.root / '.fno-xpp.json', json.dumps({'contract': ['api/contract.json', 'api/fno-only.json'], 'contractPrefix': 'cto'}))
+        cfg = config.load(self.root / 'a' / 'b.xml')
+        self.assertEqual(cfg.contract_paths, [self.root / 'api' / 'contract.json', self.root / 'api' / 'fno-only.json'])
+        self.assertEqual(cfg.contract_prefix, 'cto')
+        for bad in ({'contract': ['a.json', 3]}, {'contract': 7}, {'contractPrefix': 'my-'}, {'contractPrefix': 3}):
+            with self.subTest(bad=bad):
+                write(self.root / '.fno-xpp.json', json.dumps(bad))
+                self.assertTrue(config.load(self.root / 'a' / 'b.xml').errors)
 
     def test_config_file_found_upwards(self):
         write(self.root / '.fno-xpp.json', json.dumps({'denyPrefixes': ['EntAsset', 'Foo'], 'contract': 'api/contract.json'}))
         cfg = config.load(self.root / 'Pkg' / 'Model' / 'AxTable' / 'X.xml')
         self.assertEqual(cfg.deny_prefixes, ['EntAsset', 'Foo'])
-        self.assertEqual(cfg.contract_path, self.root / 'api' / 'contract.json')
+        self.assertEqual(cfg.contract_paths, [self.root / 'api' / 'contract.json'])
         self.assertEqual(cfg.source, self.root / '.fno-xpp.json')
 
     def test_nearest_config_wins_and_stops_at_git_root(self):
         write(self.root / '.fno-xpp.json', json.dumps({'denyPrefixes': ['Outer']}))
         (self.root / 'repo' / '.git').mkdir(parents=True)
         cfg = config.load(self.root / 'repo' / 'Pkg' / 'Model' / 'AxTable' / 'X.xml')
-        self.assertEqual(cfg.deny_prefixes, ['EntAsset'], 'a config above the repository root must not apply')
+        self.assertEqual(cfg.deny_prefixes, [], 'a config above the repository root must not apply')
         write(self.root / 'repo' / 'Pkg' / '.fno-xpp.json', json.dumps({'denyPrefixes': ['Inner']}))
         cfg = config.load(self.root / 'repo' / 'Pkg' / 'Model' / 'AxTable' / 'X.xml')
         self.assertEqual(cfg.deny_prefixes, ['Inner'])
@@ -47,11 +97,11 @@ class ConfigTests(TempTest):
         write(self.root / 'wt' / '.git', 'gitdir: /elsewhere/.git/worktrees/wt\n')
         cfg = config.load(self.root / 'wt' / 'Pkg' / 'Model' / 'AxTable' / 'X.xml')
         self.assertIsNone(cfg.source)
-        self.assertEqual(cfg.deny_prefixes, ['EntAsset'], 'a config above a worktree root must not apply')
+        self.assertEqual(cfg.deny_prefixes, [], 'a config above a worktree root must not apply')
 
     def test_relative_path_searches_from_its_real_folder(self):
         (self.root / 'repo' / '.git').mkdir(parents=True)
-        write(self.root / 'repo' / '.fno-xpp.json', json.dumps({'denyPrefixes': []}))
+        write(self.root / 'repo' / '.fno-xpp.json', json.dumps({'denyPrefixes': ['Foo']}))
         (self.root / 'repo' / 'Metadata').mkdir()
         old = os.getcwd()
         os.chdir(self.root / 'repo' / 'Metadata')
@@ -60,7 +110,7 @@ class ConfigTests(TempTest):
         finally:
             os.chdir(old)
         self.assertEqual(cfg.source, (self.root / 'repo' / '.fno-xpp.json').resolve())
-        self.assertEqual(cfg.deny_prefixes, [])
+        self.assertEqual(cfg.deny_prefixes, ['Foo'])
 
     def test_docstring_example_is_valid_json(self):
         # The example in fno_config's docstring is what people copy: it must parse as plain JSON.
@@ -68,7 +118,7 @@ class ConfigTests(TempTest):
         start = doc.index('{', doc.index('.fno-xpp.json'))
         end = doc.index('}', start) + 1
         data = json.loads(doc[start:end])
-        self.assertEqual(sorted(data), ['contract', 'denyPrefixes'])
+        self.assertEqual(sorted(data), ['contract', 'contractPrefix', 'denyMicrosoftMaintenance', 'denyPrefixes'])
 
     def test_empty_list_disables(self):
         write(self.root / '.fno-xpp.json', json.dumps({'denyPrefixes': []}))
@@ -81,7 +131,7 @@ class ConfigTests(TempTest):
     def test_invalid_config_reports_error_and_keeps_defaults(self):
         write(self.root / '.fno-xpp.json', '{not json')
         cfg = config.load(self.root / 'a' / 'b.xml')
-        self.assertEqual(cfg.deny_prefixes, ['EntAsset'])
+        self.assertEqual(cfg.deny_prefixes, [])
         self.assertTrue(cfg.errors)
 
     def test_env_overrides(self):
@@ -89,7 +139,7 @@ class ConfigTests(TempTest):
         with patch.dict(os.environ, {'FNO_XPP_DENY_PREFIXES': 'EntAsset, Bar ,', 'FNO_XPP_CONTRACT': str(self.root / 'env.edmx')}):
             cfg = config.load(self.root / 'a' / 'b.xml')
         self.assertEqual(cfg.deny_prefixes, ['EntAsset', 'Bar'])
-        self.assertEqual(cfg.contract_path, self.root / 'env.edmx')
+        self.assertEqual(cfg.contract_paths, [self.root / 'env.edmx'])
         with patch.dict(os.environ, {'FNO_XPP_DENY_PREFIXES': ''}):
             self.assertEqual(config.load(self.root / 'a' / 'b.xml').deny_prefixes, [])
 
@@ -129,6 +179,33 @@ class ContractTests(TempTest):
         example = Path(__file__).resolve().parents[1] / 'reference' / 'api-contract.example.json'
         c = config.load_contract(example)
         self.assertEqual((c.entity_types, c.entity_sets, c.actions), ({'widget'}, {'widgets'}, {'release'}))
+
+    def test_json_that_is_not_a_contract_is_an_error(self):
+        # A file of another shape must not read as an empty contract: every name would look wrong.
+        with self.assertRaisesRegex(config.ContractError, "'entities'"):
+            config.load_contract(write(self.root / 'other.json', json.dumps({'entitySets': [{'name': 'widgets'}]})))
+        c = config.load_contract(write(self.root / 'actions.json', json.dumps({'actions': ['widgetPage']})))
+        self.assertEqual((c.entity_types, c.unbound_actions), (set(), {'widgetPage'}))
+
+    def test_several_files_are_one_contract(self):
+        a = write(self.root / 'a.json', json.dumps({'entities': [{'entityName': 'widget', 'entitySetName': 'widgets', 'actions': ['release']}]}))
+        b = write(self.root / 'b.json', json.dumps({'entities': [
+            {'entityName': 'widget', 'actions': ['hold']}, {'entityName': 'colour', 'entitySetName': 'colours'}], 'actions': ['widgetPage']}))
+        c = config.load_contracts([a, b])
+        self.assertEqual(c.sets_of_type, {'widget': {'widgets'}, 'colour': {'colours'}})
+        self.assertEqual(c.actions_of_type, {'widget': {'release', 'hold'}})
+        self.assertEqual(c.unbound_actions, {'widgetPage'})
+        with self.assertRaises(config.ContractError):
+            config.load_contracts([a, self.root / 'missing.json'])
+
+    def test_prefix_applies_to_entity_and_set_names_not_actions(self):
+        p = write(self.root / 'c.json', json.dumps({'entities': [
+            {'entityName': 'widget', 'entitySetName': 'widgets', 'actions': ['release']}], 'actions': ['ping']}))
+        c = config.load_contracts([p], prefix='cto')
+        self.assertEqual((c.entity_types, c.entity_sets), ({'ctoWidget'}, {'ctoWidgets'}))
+        self.assertEqual(c.sets_of_type, {'ctoWidget': {'ctoWidgets'}})
+        self.assertEqual(c.actions_of_type, {'ctoWidget': {'release'}})
+        self.assertEqual((c.actions, c.unbound_actions), ({'release', 'ping'}, {'ping'}))
 
     def test_missing_and_broken_contracts(self):
         with self.assertRaises(config.ContractError):

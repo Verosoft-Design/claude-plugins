@@ -189,11 +189,47 @@ def odata_action(public_name, method='doIt'):
 
 
 class DenyListTests(TempTest):
-    """XPP019: objects and references whose names start with a denied prefix (default EntAsset)."""
+    """XPP019: objects and references whose names start with a denied prefix, and model references to a
+    denied module. Microsoft's maintenance objects are denied when the project turns the option on."""
 
     def setUp(self):
         super().setUp()
         self.fixture()
+        write(self.root / '.fno-xpp.json', json.dumps({'denyMicrosoftMaintenance': True}))
+
+    def descriptor(self, *modules, publisher='Contoso', package_name='Contoso'):
+        refs = ''.join(f'<d2p1:string>{m}</d2p1:string>' for m in modules)
+        return write(self.root / package_name / 'Descriptor' / f'{package_name}.xml', (
+            '<AxModelInfo xmlns:i="http://www.w3.org/2001/XMLSchema-instance">\n'
+            f'<ModelModule>{package_name}</ModelModule>\n'
+            f'<ModuleReferences xmlns:d2p1="http://schemas.microsoft.com/2003/10/Serialization/Arrays">\n{refs}</ModuleReferences>\n'
+            f'<Name>{package_name}</Name><Publisher>{publisher}</Publisher></AxModelInfo>'))
+
+    def test_off_until_the_project_turns_it_on(self):
+        for settings in (None, {}, {'denyMicrosoftMaintenance': False}):
+            with self.subTest(settings=settings):
+                (self.root / '.fno-xpp.json').unlink(missing_ok=True)
+                if settings is not None:
+                    write(self.root / '.fno-xpp.json', json.dumps(settings))
+                self.assertEqual(self.lint('AxTableExtension', 'EntAssetObjectTable.ContosoAssets',
+                                           object_xml('AxTableExtension', 'EntAssetObjectTable.ContosoAssets')), [])
+                self.assertEqual(linter.lint(self.descriptor('EnterpriseAssetManagementAppSuite')), [])
+
+    def test_message_names_the_option(self):
+        found = self.lint('AxClass', 'CTOService', object_xml('AxClass', 'CTOService', source('EntAssetObjectTable o;')))
+        self.assertIn('denyMicrosoftMaintenance', found[0])
+
+    def test_model_reference_to_the_maintenance_package(self):
+        found = linter.lint(self.descriptor('ApplicationPlatform', 'EnterpriseAssetManagementAppSuite'))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('XPP019 error:', found[0])
+        self.assertIn('EnterpriseAssetManagementAppSuite', found[0])
+        self.assertIn('.xml:4:', found[0], 'the finding points at the reference')
+        self.assertEqual(linter.lint(self.descriptor('ApplicationPlatform', 'ApplicationSuite')), [])
+
+    def test_microsoft_descriptor_not_flagged(self):
+        p = self.descriptor('EnterpriseAssetManagementAppSuite', publisher='Microsoft Corporation', package_name='SomeMicrosoftSuite')
+        self.assertEqual(linter.lint(p), [])
 
     def lint(self, kind, name, raw):
         return [f for f in linter.lint(write(self.folder / kind / (name + '.xml'), raw)) if 'XPP019' in f]
@@ -294,6 +330,35 @@ class ContractLintTests(TempTest):
 
     def lint(self, raw, name='CTOWidgetEntity'):
         return [f for f in linter.lint(write(self.folder / 'AxDataEntityView' / (name + '.xml'), raw)) if 'XPP02' in f]
+
+    def prefixed(self, **extra):
+        write(self.root / '.fno-xpp.json', json.dumps({'contract': 'api/contract.json', 'contractPrefix': 'cto', **extra}))
+
+    def test_prefixed_names_match(self):
+        # Standard entities own some public names, so a project may publish the contract's names with a prefix.
+        self.prefixed()
+        self.assertEqual(self.lint(entity_xml(entity='ctoWidget', collection='ctoWidgets', methods=odata_action('release'))), [])
+
+    def test_prefix_missing_or_misspelled(self):
+        self.prefixed()
+        found = self.lint(entity_xml(entity='widget', collection='ctowidgets'))
+        self.assertEqual(len(found), 2, found)
+        self.assertIn("the contract's 'widget' is published as 'ctoWidget'", found[0])
+        self.assertIn("it differs only in case from 'ctoWidgets'", found[1])
+
+    def test_platform_only_names_in_a_second_file(self):
+        write(self.root / 'api' / 'fno-only.json', json.dumps({'actions': ['ctoWidgetPage']}))
+        raw = entity_xml(entity='ctoWidget', collection='ctoWidgets', methods=odata_action('ctoWidgetPage'))
+        self.prefixed()
+        self.assertTrue(any('XPP021' in f for f in self.lint(raw)))
+        self.prefixed(contract=['api/contract.json', 'api/fno-only.json'])
+        self.assertEqual(self.lint(raw), [])
+
+    def test_json_of_another_shape_warns_once(self):
+        write(self.root / 'api' / 'contract.json', json.dumps({'entitySets': []}))
+        found = self.lint(entity_xml(entity='widget', collection='widgets'))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('XPP020 warning:', found[0])
 
     def test_names_in_contract(self):
         self.assertEqual(self.lint(entity_xml(entity='widget', collection='widgets', methods=odata_action('release'))), [])
