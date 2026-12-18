@@ -55,24 +55,41 @@ class TAGWorkOrderDefaultsTest extends SysTestCase
 - **A concurrency test waits for the other session, never for a fixed moment.** To test what happens while another session holds a row (an update conflict, a wait, a refusal), start the other session (`runAsync`, in a `TestTransactionMode::None` class, since it needs committed rows), then poll until it holds the row before you act: a read that skips locked rows doesn't find it.
 
   ```xpp
-  private static boolean waitUntilHeld(RefRecId _recId, utcdatetime _deadline)
+  /// True once another session has locked the row; false when that didn't happen in time.
+  private static boolean isLockedWithin(RefRecId _rowId, int _seconds)
   {
-      MyTable probe;
-      boolean held;
-      while (!held && DateTimeUtil::utcNow() < _deadline)
+      utcdatetime giveUpAt = DateTimeUtil::addSeconds(DateTimeUtil::utcNow(), _seconds);
+      MyTable row;
+
+      do
       {
-          ttsbegin;
-          probe.readPast(true);                           // skip rows other sessions lock
-          select firstonly pessimisticlock RecId from probe where probe.RecId == _recId;
-          held = !probe.RecId;
+          ttsbegin;                           // our own lock ends with this transaction
+          row.readPast(true);                 // leave out a row that another process has locked
+          select pessimisticLock RecId from row
+              where row.RecId == _rowId;
           ttscommit;
-          if (!held) { sleep(50); }
+
+          if (!row.RecId)
+          {
+              return true;
+          }
+          sleep(100);
       }
-      return held;
+      while (DateTimeUtil::utcNow() < giveUpAt);
+
+      return false;
   }
   ```
 
-  Assert that it returned true, with a generous deadline (120 s). For a lock that isn't on a row (a run lock of your own), poll that instead. A fixed `sleep` before acting passed on a dev VM and failed on a UDE under load: the other session started late, and the test went ahead before it held anything (observed on a 10.0.49 UDE, in three test classes). `readPast` is the buffer property that skips rows other processes lock [Learn system tables].
+  The row must exist and be committed, since a missing row reads the same as a locked one. Assert that the method returned true, with a generous limit (120 s). The sample is written from Learn's descriptions of `readPast` [Learn system tables] and `pessimisticLock` [Learn select], and wasn't compiled as it stands. For a lock that isn't on a row (a run lock of your own), poll that instead. A fixed `sleep` before acting passed on a dev VM and failed on a UDE under load: the other session started late, and the test went ahead before it held anything (observed on a 10.0.49 UDE, in three test classes).
+- **What a rollback test can't see.** A missing `ttsbegin` or `forupdate` ("Cannot edit a record in …") passes inside the rollback transaction and fails in production (observed on a 10.0.49 UDE, 2026-12-16). Give each write path one `TestTransactionMode::None` test.
+- **Don't hold rows past a failure.** In a `None` test, code that fails between `ttsbegin` and `ttscommit` can keep its locks, and the next test hangs on them. Give each class its own codes, so that two classes never share rows, and catch in the test to `ttsabort` before you fail it (the cause was observed on a 10.0.49 UDE, 2026-12-17; this way out is our advice and wasn't run).
+- **Numbers don't roll back.** A rolled-back test still uses up numbers from a noncontinuous sequence. Learn says the same of a cancelled transaction. [Learn numbers] Assert the number the code returned, or read the sequence's next one. Never expect "highest + 1".
+- **Dates meet calendars and closed periods.** F&O moves a planned order's date off a closed calendar day: a due date 30 days out fell on a Saturday and came back as the Friday before (observed on a 10.0.49 UDE, 2026-12-17). Pick a day that the calendar has open, or assert against the calendar. Pick posting dates in an open fiscal period, read from the ledger and not written in the test.
+- **Put parameters back before you delete fixtures**, or a failing delete leaves the company with the test's settings. Do it in `tearDown`, and again in `setUp` from known values, since a run that was cut off never reached `tearDown`.
+- **Wait for another process with a limit**: a poll of a few seconds and a deadline for each step, and the process's state in the failure message.
+- **X++ compares strings without case.** `==` finds "abc" equal to "ABC"; use `strCmp` when the case is what you test. (Observed on a 10.0.46 dev VM: a test of upper-casing passed against code that never upper-cased.)
+- **Build the fixture, don't find it.** A demo item, vendor or asset brings its own settings (a depreciating asset posts adjustments of its own), and another environment may not have it.
 - **ATL arrange:** `AtlDataRootNode data = AtlDataRootNode::construct();` then `CustTable customer = data.cust().customers().default().record();`. Forgetting `.record()` is a type error. `default()` reuses demo data, `createDefault()` makes a new record, and transactions only have `createDefault()`. ATL doesn't cover your own tables.
 - **No mocking framework:** isolate dependencies behind a small class or interface you can swap.
 
@@ -90,7 +107,9 @@ Evidence to quote: the class and method names, the red run's failure message, th
 ## References
 
 - [Learn testing] Testing and validations (test isolation, `TestTransactionMode`; read 2026-12-12): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/perf-test/testing-validation
+- [Learn numbers] Number sequences overview (numbers skipped when a transaction is cancelled; read 2026-12-18): https://learn.microsoft.com/dynamics365/fin-ops-core/fin-ops/organization-administration/number-sequence-overview
 - [Learn dates] X++ date runtime functions (`systemDateGet`, `systemDateSet`, `today`; read 2026-12-15): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-date-run-time-functions
-- [Learn system tables] System tables, `Common` (`readPast`, `setTmp`, `isTempDb`; read 2026-12-15): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/system-tables
+- [Learn system tables] System tables, `Common` (`readPast`, `setTmp`, `isTempDb`; read 2026-12-18): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/system-tables
+- [Learn select] X++ select statement (`pessimisticLock`; read 2026-12-18): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-data/xpp-select-statement
 
 Time bounds and statement counts in tests: `xpp-performance`.

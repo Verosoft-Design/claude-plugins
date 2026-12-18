@@ -19,6 +19,13 @@ One JSON file, in the client or integration repo, that both sides read. `referen
 
 Point the F&O repo's `.fno-xpp.json` at it (`"contract": "<relative path>"`) and the XML lint checks every public entity's names (XPP020) and OData action names (XPP021) on each edit. The lint reads only the names; the suite reads everything else. An OData `$metadata` file from BC works as a names-only contract too.
 
+- **Prefixed names.** Standard F&O entities already own names such as `Customers`, so many models publish the contract's names with a prefix. Set `"contractPrefix": "cto"` and the lint expects `ctoWidget` and `ctoWidgets` for the contract's `widget` and `widgets`; the adapter adds the same prefix. Actions and fields keep the contract's names.
+- **What only F&O has** (a keyset-paging action, an extra read set) doesn't belong in the reference's contract. Put it in a second file and list both: `"contract": ["api/contract.json", "api/fno-only.json"]`. The lint reads them as one; the suite runs the first on both targets and the second on F&O only. `reference/api-contract.fno-only.example.json` shows the second file:
+  - **names without the prefix**, as in the first file: `contractPrefix` is added to the names of both, so `ctoWidget` there would be expected as `ctoCtoWidget`;
+  - an action that only F&O has on an entity the reference also has: the entity's name and `actions`, without a set name;
+  - an entity that only F&O has: its name and set name;
+  - one entity with a different set name in each file is refused (XPP020, a warning), and no name is checked until that's fixed.
+
 **Generate the first version from BC**: read BC's `$metadata` for the API (entity types, sets, keys, properties, enum members, bound actions) and the custom API page definitions; add the service shapes by hand.
 
 ## 2. Targets
@@ -57,6 +64,16 @@ Each difference in this table lives in **one adapter** per target. Test cases ne
 
 ## 3. What each case asserts
 
+**Expected results are per target.** Give every case one of these outcomes, so a red line always means something to do:
+
+| Outcome | When |
+| --- | --- |
+| pass, fail | compared with the contract |
+| known difference | F&O answers differently on purpose. The case names the decision, and **fails when the difference goes away** |
+| F&O only | the reference has no such case |
+| setup | the environment lacks what the case needs (a vendor, a posting profile, a running batch job): not a pass |
+| skipped | not run, with the reason |
+
 For every entity in the contract:
 
 1. **Metadata:** entity type and set exist with the contract's names; key properties; every contract field exists with the same name, case and type; enum members match the contract's wire values; bound actions exist.
@@ -68,19 +85,23 @@ For every entity in the contract:
 6. **Actions and services:** same inputs, same observable result (state change, response shape). For services, compare the JSON response key by key against the contract.
 7. **Company isolation:** a record created in company A is not returned when reading company B.
 8. **Events:** the client-visible signal arrives (webhook notification on BC, business event on F&O) and carries enough to re-read the record.
+9. **Refusals:** the client's common mistakes answer 4xx with a text the client can show, and write nothing: read the records back.
+10. **Documents that post** (orders, receipts, journals): the answer, then the document, its lines and its inventory or ledger effect. Repeat the call with the same request key and expect one document, not two. Compare quantities in the unit the line was bought in.
 
 Compare **shapes and behaviour, not values** that legitimately differ: GUIDs, numbers from a series or sequence, timestamps, ETags. Normalise those in the adapter; flag everything else.
 
 **Assert results, not status codes.** On F&O, `$apply`, a client `$skiptoken` and writes outside a changeset answer 200 or 204 and do nothing, and following `nextLink` without sending `Prefer: odata.maxpagesize` again dropped rows without an error (measured). Each case checks the data: the aggregate's values, a second page with different rows, every row counted across pages, a written row read back.
 
+**Test the test.** A check that can't fail proves nothing: run the leftovers check once against a record left on purpose, and each "nothing written" case once against a version that writes.
+
 ## 4. Running it
 
 - Same suite, `--target bc`, then `--target fno`, then a diff of the two result files. Run BC first: it's the reference, so a BC failure means the test is wrong.
 - **One environment per agent lane:** each lane's profile points at its own F&O environment (`fno-ude`) and its own BC sandbox or company. Never share a company between lanes: tests create and delete data.
-- Seed data through the API itself in a setup step, and delete it in teardown, so runs don't depend on demo data.
+- Seed data through the API itself in a setup step, and delete it in teardown, so runs don't depend on demo data. **Touch only what this run created**, by the codes it used: never "the first open order". End with a leftovers check that lists what the run couldn't delete. Some documents need more than a delete. A submitted requisition must be recalled first, then deleted once it reads Draft; an approved one can only be cancelled, and a confirmed order stays too. Cancel those, or cover them with a SysTest and say so (`xpp-purchasing-inventory`, section 5).
 - One call by hand, to debug a case: take a token (`az account get-access-token --resource "$FNO_URL" --query accessToken -o tsv` on a dev environment) and pass the header through a file descriptor, so the token stays out of the command line and the shell history: `curl -sS -H @<(printf 'Authorization: Bearer %s\n' "$token") "$FNO_URL/data/<set>?\$top=5&cross-company=true"`.
 - Throttling: F&O answers 429 with `Retry-After`; the adapter waits and retries, and treats a BC 429 the same way. Keep the suite small enough to run after each F&O deploy.
-- First call after an F&O deploy or AOS recycle is slow: OData rebuilds `$metadata` (about 2 minutes on the 10.0.46 dev VM, 51.7 MB; on a 10.0.49 UDE the first call to a new entity took 54.3 s after the first deploy and 28.4 s after a code-only one). Warm up before timing anything; after that a call takes 70–110 ms on the dev VM and a GET 0.40–0.53 s on the UDE. [F&O OData]
+- First call after an F&O deploy or AOS recycle is slow: OData rebuilds `$metadata` (about 2 minutes on the 10.0.46 dev VM, 51.7 MB; on a 10.0.49 UDE the first call to a new entity took 54.3 s after the first deploy and 28.4 s after a code-only one). Warm up before timing anything, and before the run: a client that waits 120 s can time out on the first posting after a deploy (`fno-ude` section 5). Rerun a 502 or 504 once and report both runs; after that a call takes 70–110 ms on the dev VM and a GET 0.40–0.53 s on the UDE. [F&O OData]
 - **The client's own app as the caller.** Run the suite as the Entra app the real client uses, mapped to a service account holding only the integration role and System user, so a missing grant fails here rather than in production. `scripts/fno-service-account.py` sets that up in one environment, idempotently, with the admin's Azure CLI sign-in: it creates the F&O user (`SystemUsers`, with the language fields F&O requires), gives it exactly the `--role` roles plus *System user*, which F&O gives every new user and the script always keeps (`xpp-security` section 3), and removes the rest, maps the app in *Microsoft Entra applications* (`SysAADClients`), and with `--check '<path>'` calls the environment once as the app. It reads the app's ID from a credentials file and never prints the ID or the secret. It stops before changing a user that isn't its own:
   - a user that already exists and isn't mapped to this app keeps its roles unless you pass `--replace-roles`;
   - a user holding System administrator, or the Azure CLI caller's own F&O user, is never changed, and `--role -SYSADMIN-` is refused.
@@ -105,7 +126,7 @@ Compare **shapes and behaviour, not values** that legitimately differ: GUIDs, nu
 | fails on F&O only, behaviour | logic gap | fix in X++, add a SysTest for it |
 | differs by design (keys, company, events) | adapter rule | write it in the adapter and tell the client team |
 
-Report: targets, contract version, cases run/passed/failed per target, and every adapter rule added. The F&O build, sync, AOS recycle and OData loops this depends on are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); on a 10.0.49 UDE (2026-12-11), deploy, OData (0.36–0.53 s a call warm) and custom services are verified too, with an Azure CLI user and with a non-admin Entra app (`fno-ude`). `scripts/fno-service-account.py` sets up that app's service account (below).
+Report: targets, contract version, the commit deployed, cases per outcome and per target, reruns, and every adapter rule added. **The run that counts is on the final commit**: run the suite again after the last fix, not only the case it fixed. The F&O build, sync, AOS recycle and OData loops this depends on are verified on a 10.0.46 dev VM (`xpp-feedback-loops`); on a 10.0.49 UDE (2026-12-11), deploy, OData (0.36–0.53 s a call warm) and custom services are verified too, with an Azure CLI user and with a non-admin Entra app (`fno-ude`). `scripts/fno-service-account.py` sets up that app's service account (below).
 
 ## References (Microsoft Learn, read 2026-12-10)
 

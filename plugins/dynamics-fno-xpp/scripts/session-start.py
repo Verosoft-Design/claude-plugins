@@ -11,6 +11,7 @@ Claude Code adds to the session:
   - .rnrproj projects and how many objects they register
   - whether this checkout is the live model inside PackagesLocalDirectory
   - whether this machine is an F&O dev VM (build, sync and tests possible) or not
+  - which optional lint checks `.fno-xpp.json` turns on, and its errors
   - a missing CLAUDE.md
   - the working rules that matter most for X++
 """
@@ -22,6 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fno_config  # noqa: E402
 import fno_model  # noqa: E402
 
 PLUGIN_ROOT = Path(os.environ.get("CLAUDE_PLUGIN_ROOT") or Path(__file__).resolve().parent.parent)
@@ -60,6 +62,22 @@ def describe(pkg: fno_model.Package, root: Path, prefix_override: str) -> list[s
     return lines
 
 
+def lint_settings(packages: list[fno_model.Package], root: Path) -> list[str]:
+    """One line on the two checks that are off until the project turns them on, once per settings file."""
+    lines: list[str] = []
+    for pkg in packages:
+        cfg = fno_config.load(pkg.path, root)
+        deny = f"on ({', '.join(cfg.deny_prefixes)})" if cfg.deny_prefixes else "off"
+        contract = f"on ({', '.join(p.name for p in cfg.contract_paths)})" if cfg.contract_paths else "off"
+        line = f"Lint settings ({fno_config.CONFIG_NAME}): deny-list {deny}; API contract check {contract}."
+        unanswered = [name for name, decided in (("denyMicrosoftMaintenance", cfg.maintenance_decided),
+                                                 ("contract", cfg.contract_decided)) if not decided]
+        if unanswered and not cfg.unreadable:
+            line += f" Not answered yet: {', '.join(unanswered)} (/fno-init, step 11, asks)."
+        lines += [x for x in [line, *(f"  problem: {e}" for e in cfg.errors)] if x not in lines]
+    return lines
+
+
 def main() -> None:
     try:
         sys.stdin.read()
@@ -88,6 +106,8 @@ def main() -> None:
     out.append("Models:")
     for pkg in packages:
         out += describe(pkg, root, prefix_override)
+
+    out += lint_settings(packages, root)
 
     pld = fno_model.find_pld(root)
     if pld:

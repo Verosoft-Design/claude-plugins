@@ -26,6 +26,15 @@ The biggest quality lever in a given repo is Claude knowing its rules up front. 
 9. **Git hygiene:** build outputs that are tracked or not ignored (`BuildModelResult.*`, `BuildProjectResult.*`, `CompileLabels.xml`, `*.xref`, `Resources/*.delete`, `bin/`, `XppMetadata/`). Suggest `.gitignore` lines, but don't change it without asking.
 10. **Dev VM:** `.claude/fno-vm.json` from `fno-vm-setup` (URL, PLD path, default company). Names only; never secrets.
 
+11. **Lint settings:** `.fno-xpp.json` at the repo root. Both checks are off until it says otherwise, so ask about each key that's **missing from the file**, also when the file exists:
+
+    | Missing key | Ask | Yes | No |
+    | --- | --- | --- | --- |
+    | `denyMicrosoftMaintenance` | Does this product stay off Microsoft's Asset Management? An `AGENTS.md` or decision log that bans `EntAsset*` is a yes | `true` | `false` |
+    | `contract` | Is there an API contract its entities must match? | its path or paths, and `contractPrefix` when the model publishes the names with its prefix | `[]` |
+
+    Offer to write the answer, the "no" too: a key that's there isn't asked about again. The session start prints the state of both checks, what hasn't been answered, and anything wrong in the file. `xpp-conventions` has every setting.
+
 ## Write
 
 Show the draft and ask before writing `CLAUDE.md` at the repo root. Keep it short (under ~100 lines): facts and rules Claude would otherwise get wrong, not X++ tutorials.

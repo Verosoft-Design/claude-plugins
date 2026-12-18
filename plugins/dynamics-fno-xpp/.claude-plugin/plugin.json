@@ -1,7 +1,7 @@
 {
   "name": "dynamics-fno-xpp",
-  "version": "0.6.0",
-  "description": "Dynamics 365 Finance and Operations (X++) development for Claude Code: the community d365fo-mcp-server (symbols, where-used, labels, BP check, build, sync, SysTest), X++ metadata conventions with a post-edit XML lint (deny-listed modules, API contract checks), skills for data entities, custom services, posting through standard journals, security, number sequences, batch jobs, business events, workflow and labels grounded in Microsoft Learn, performance on Azure SQL, the rule for screens users work in (form patterns, workspaces, the module's menu, saved views), an AL-to-X++ porting map, a review skill, API contract tests against Business Central and F&O, and UDE provisioning and deploys (no Visual Studio, a managed identity) with one environment per agent lane.",
+  "version": "0.7.0",
+  "description": "Dynamics 365 Finance and Operations (X++) development for Claude Code: the community d365fo-mcp-server (symbols, where-used, labels, BP check, build, sync, SysTest), X++ metadata conventions with a post-edit XML lint (optional deny-list and API contract checks), skills for data entities and their paging, custom services, posting through standard journals, purchasing and inventory, security, number sequences, batch jobs, business and data events, workflow approvals from code, and labels grounded in Microsoft Learn, performance on Azure SQL, the rule for screens users work in (form patterns, workspaces, the module's menu, saved views), an AL-to-X++ porting map, a review skill, API contract tests against Business Central and F&O, and UDE provisioning and deploys (no Visual Studio, a managed identity) with one environment per agent lane.",
   "author": {
     "name": "Alexis Turgeon"
   },
@@ -17,6 +17,9 @@
     "playwright",
     "odata",
     "data-entities",
+    "purchasing",
+    "workflow",
+    "business-events",
     "ude",
     "power-platform",
     "business-central-porting"

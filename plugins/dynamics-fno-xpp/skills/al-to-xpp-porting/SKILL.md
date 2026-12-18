@@ -8,7 +8,7 @@ argument-hint: "[AL object, feature or folder to port]"
 
 **The contract doesn't move.** Clients (Mobi) keep calling the same entity sets, field names, keys and action names, with the same JSON. Everything else (tables, code, UI) is rebuilt the F&O way. Write the contract first (`.fno-xpp.json` → `contract`, lint XPP020/XPP021), and prove it with `fno-contract-tests` against BC, then F&O.
 
-**Build your own objects.** Port onto your own tables and classes; don't map BC concepts onto standard F&O modules the decision log rules out (the deny-list, lint XPP019, defaults to `EntAsset`).
+**Build your own objects.** Port onto your own tables and classes; don't map BC concepts onto standard F&O modules the decision log rules out. When Microsoft's Asset Management is one of them, set `"denyMicrosoftMaintenance": true` in `.fno-xpp.json` so the lint (XPP019) keeps it out; nothing is denied by default. **Documents are the exception:** an order, a requisition, a receipt or an approval stays F&O's own, with your link beside it (`xpp-purchasing-inventory`).
 
 ## The map
 
@@ -33,6 +33,10 @@ argument-hint: "[AL object, feature or folder to port]"
 | API page over a temporary table (`SourceTableTemporary`, filled when the page opens from the request's filter) | an entity with the page's fields over an empty table of yours, plus a collection action bound to the set that fills the rows and returns them; the client maps its GET to the action | `xpp-data-entities` section 5, `xpp-performance` | apply the filter before any cap; keep the rows in memory; F&O ignores `$select` on an action's answer |
 | Bound action (`[ServiceEnabled]` + `WebServiceActionContext`) `…/workOrders({id})/Microsoft.NAV.release` | `[SysODataActionAttribute('release', true)]` on the entity: `…/WorkOrders(...)/Microsoft.Dynamics.DataEntities.release` | `xpp-data-entities` | not in extensions of standard entities |
 | Codeunit published as web service: SOAP, or OData V4 unbound action | custom service (service class, service group); JSON endpoint `/api/services/<group>/<service>/<operation>` | `xpp-custom-services` | BC SOAP is deprecated; keep the JSON shape, not the SOAP envelope |
+| Purchase header and line, `Purch.-Post` | `PurchTable`/`PurchLine` through their own methods; confirm, then a product receipt, then the vendor's invoice as its own document | `xpp-purchasing-inventory` | BC posts receipt and invoice in one call; F&O refuses to receive an order that isn't confirmed; *Released* has no counterpart |
+| Requisition worksheet (planning lines, *Carry Out Action Message*) | requests from people → purchase requisition with its workflow; stock planning → planned orders, firmed | `xpp-purchasing-inventory` sections 5 and 6 | never run planning from the API; a requisition is created as its preparer |
+| Approval entries, *Send/Cancel Approval Request*, approver setup | the standard workflow of the document, acted on from code as the approver | `xpp-workflow` sections 3 and 4 | the work item appears about a minute after the submit; a delegation names the delegate |
+| API list paged by a key range (`$filter=no gt '…'`) | a collection action that reads the next page | `reference/odata-paging.md` | F&O refuses `gt` on strings |
 | Webhook subscription (`/api/v2.0/subscriptions`) | business event or data event to an endpoint you own | `xpp-business-events` | no handshake, no 3-day expiry, different payload |
 | Permission set / permission set extension | privileges per entry point → duties → roles; duty and role extensions | `xpp-security` | entities have two entry points (OData, data management) |
 | Entitlement | licence mapping of roles (security governance) | `xpp-security` | |

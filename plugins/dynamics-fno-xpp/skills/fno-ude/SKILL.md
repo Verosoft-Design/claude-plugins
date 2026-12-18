@@ -168,6 +168,11 @@ What a dedicated UI-test account would take (not set up; the decision belongs to
 
 - One AOS, no scaling: no performance tests, no large data migrations. [Types] [FAQ] It runs on Azure SQL, though, as sandboxes and production do, so a statement sent once a row costs a round trip there that a dev VM's local SQL Server hides: count statements on a UDE, and give its time bounds room (`xpp-performance`).
 - **The gateway answers 504 after 960 s** while the call goes on running in the AOS (observed on 10.0.49 UDEs, 2026-12-15, on custom service calls: the SysTest runner; OData passes the same gateway, not measured). Keep each unattended call under 16 minutes (split test runs: `xpp-run-tests`), run longer work as a batch job and poll it, and after a 504 don't start the same work again until the first call has ended.
+- **Warm up after a deploy, a sync or an AOS restart.** The first heavy call can pass the 960 s on its own: a first posting test and a first purchasing suite each ended in a 504 after 961 s, and the warm rerun of the first took under a minute a test (observed on a 10.0.49 UDE, 2026-12-17). First calls after a sync deploy there: an OData read 65 s, a purchase order 195 s, a requisition submit 224 s; warm, 1 to 3 s. So:
+  1. call one read and one small posting until they answer;
+  2. run the suite;
+  3. rerun what ended in a 502 or 504 **once**, after the first call has ended. Report both runs.
+- While the AOS restarts or is overloaded, the gateway answers 502 or 504 within seconds. That says nothing about the code: wait for one good answer, then run again.
 - Service protection limits apply: HTTP 429 with `Retry-After`. [FAQ]
 - The application and platform version is the template's (pac has preview `--app-version`/`--platform-version` to pin). Keep the Visual Studio extension at the environment's version. [pac admin] [Inner loop]
 

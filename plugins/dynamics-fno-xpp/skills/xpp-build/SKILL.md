@@ -1,6 +1,6 @@
 ---
 name: xpp-build
-description: Build (compile) a Dynamics 365 F&O X++ module on the dev VM with labelc and xppc, read the compiler's XML log, and recycle the AOS so the new build is loaded. Checks first that nobody else's uncommitted work is in the module. Verified on a 10.0.46 dev VM with timings; the MCP's build_d365fo_project and d365fo.tools are alternatives. Use after editing X++ or metadata, before tests, and as verification evidence.
+description: Build (compile) a Dynamics 365 F&O X++ module on the dev VM with labelc and xppc, read the compiler's XML log, and recycle the AOS so the new build is loaded. Covers an AOS that answers HTTP 500 for an ambiguous type after a recycle. Checks first that nobody else's uncommitted work is in the module. Verified on a 10.0.46 dev VM with timings; the MCP's build_d365fo_project and d365fo.tools are alternatives. Use after editing X++ or metadata, before tests, and as verification evidence.
 argument-hint: "[module name] [full]"
 ---
 
@@ -56,6 +56,16 @@ The AOS keeps the old assemblies until its app pool recycles, so SysTest, OData,
 ```
 
 Then wait until the environment URL answers (HTTP below 500): **12 s** on the 10.0.46 dev VM. SysTest and custom services work from then on. OData rebuilds `$metadata` on its first call, **128 s more**; make that call once before running OData tests.
+
+**The batch service keeps its own copy.** Restart `DynamicsAxBatch` as well when a batch job runs your code, or a job queued after the build runs the old classes (observed on a 10.0.46 dev VM, 2026-12-16).
+
+**Every page answers HTTP 500, "The type '…' is ambiguous".** ASP.NET compiled the web root's `App_Code` twice, and both copies are in its temporary folder: "it could come from …\Temporary ASP.NET Files\root\…\App_Code.<x>.DLL or from …\App_Code.<y>.DLL". It's a cache fault, not your code. The fix that worked twice on a 10.0.46 dev VM (2026-12-17), with the VM owner's OK:
+
+1. Stop the AOS app pool: `appcmd stop apppool /apppool.name:AOSService`.
+2. Delete `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Temporary ASP.NET Files\root`. Nothing else: not the web root, not `web.config`.
+3. Start the pool again and call the environment. The AOS answered after 43 s, and `$metadata` 164 s later.
+
+A recycle alone doesn't clear it.
 
 Recycling interrupts anyone using that environment: it's fine on your own lane's VM, ask first on a shared one.
 

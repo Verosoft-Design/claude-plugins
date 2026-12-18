@@ -1,6 +1,6 @@
 ---
 name: xpp-conventions
-description: Dynamics 365 Finance and Operations X++ metadata conventions (model boundaries, naming and prefix, extensions, .rnrproj registration, XML editing rules, property value styles, reserved words) and the lint codes, with the full reference docs. Loads automatically when working on AOT XML (Ax* folders), Descriptor files and .rnrproj projects.
+description: Dynamics 365 Finance and Operations X++ metadata conventions (model boundaries, naming and prefix, extensions, .rnrproj registration, XML editing rules, property value styles, reserved words), the lint codes, and the lint settings in `.fno-xpp.json` (the deny-list that stops anyone from using Microsoft's EntAsset or other objects, the API contract, the prefix of entity names), with the full reference docs. Loads automatically when working on AOT XML (Ax* folders), Descriptor files and .rnrproj projects.
 user-invocable: false
 paths:
   - "**/Ax*/*.xml"
@@ -39,11 +39,20 @@ Folder-specific rules load on their own: `xpp-conventions-tables` (AxTable, AxTa
 
 Runs after every Edit/Write on AOT XML, a Descriptor or a `.rnrproj`. CLI: `python scripts/xpp-xml-lint.py <files>`. `FNO_XPP_LINT=0` disables it; `FNO_XPP_PREFIX` sets the prefix.
 
-Repository settings live in `.fno-xpp.json` (the nearest one walking up from the edited file, stopping at the repository root): `denyPrefixes` (default `["EntAsset"]`, matched ignoring case like X++ names, so keep prefixes distinctive; `[]` turns XPP019 off) and `contract` (a JSON contract like `${CLAUDE_PLUGIN_ROOT}/reference/api-contract.example.json`, or a saved OData `$metadata`; XPP020 and XPP021 run only when it is set). `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file. The file is plain JSON: no comments.
+Repository settings live in `.fno-xpp.json` (the nearest one walking up from the edited file, stopping at the repository root). **Nothing is denied and no contract is checked until the file says so:**
+
+| Setting | Value | Effect |
+| --- | --- | --- |
+| `denyMicrosoftMaintenance` | `true` | no Microsoft maintenance (Asset Management) objects: names starting with `EntAsset` in code and metadata, and a Descriptor that references the `EnterpriseAssetManagementAppSuite` module (XPP019) |
+| `denyPrefixes` | a list, such as `["Contoso"]` | the same check for other prefixes, ignoring case like X++ names: keep them distinctive |
+| `contract` | a path or a list of paths, relative to the file: a JSON contract like `${CLAUDE_PLUGIN_ROOT}/reference/api-contract.example.json`, or a saved OData `$metadata` | public entity names (XPP020) and OData actions (XPP021) must match it; several files are read as one contract, and may not give one entity different set names. `[]` records that there is none |
+| `contractPrefix` | such as `"cto"` | the model publishes the contract's `widget` as `ctoWidget` and `widgets` as `ctoWidgets`; action names stay as they are. Every contract file holds the names **without** it, also the file with what only F&O has (`reference/api-contract.fno-only.example.json`). Without `contract` it does nothing, and the lint says so |
+
+`FNO_XPP_DENY_MICROSOFT_MAINTENANCE`, `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file. The file is plain JSON, without comments; a key that starts with `_` or `$` (`"_comment"`, `"$schema"`) is skipped.
 
 | Code | Severity | Means |
 | --- | --- | --- |
-| XPP000 | warning | `.fno-xpp.json` can't be read or has a wrong value; defaults apply until it's fixed |
+| XPP000 | warning | `.fno-xpp.json` can't be read, has a wrong value, a setting the lint doesn't know (often a typo), or `contractPrefix` without `contract`; defaults apply until it's fixed |
 | XPP001 | error | XML not well-formed |
 | XPP002 | error | `<![CDATA` without `[` ("Metadata element is not readable") |
 | XPP003 | error | root element doesn't match the Ax* folder |
@@ -62,8 +71,8 @@ Repository settings live in `.fno-xpp.json` (the nearest one walking up from the
 | XPP016 | warning | CoC wrapper with a default parameter value |
 | XPP017 | error | reserved word as a variable or parameter name |
 | XPP018 | warning | `order by` after `where` in a select |
-| XPP019 | error | name starts with a denied prefix, ignoring case (default `EntAsset`, Microsoft's Asset Management); comments and plain string literals don't count; label IDs and names passed to `tableName2Id`, `className2Id` or `new MenuFunction` do |
-| XPP020 | error/warning | public data entity name or collection name not in the API contract, or not the pair the contract gives; warning when the contract can't be read |
+| XPP019 | error | only when the project turns it on (`denyMicrosoftMaintenance`, `denyPrefixes`): name starts with a denied prefix, ignoring case, or the Descriptor references a denied module; comments and plain string literals don't count; label IDs and names passed to `tableName2Id`, `className2Id` or `new MenuFunction` do |
+| XPP020 | error/warning | public data entity name or collection name not in the API contract (with `contractPrefix`, not published under its prefixed name), or not the pair the contract gives; warning when the contract can't be read, holds neither entities nor actions, or two files contradict each other |
 | XPP021 | warning | OData action (`[SysODataAction]` or `[SysODataActionAttribute]`) that isn't this entity's in the API contract |
 
 Its data (`scripts/xpp_xml_facts.json`) comes from 143,603 standard XML files on 10.0.46 and the compiler's reserved-word list. On 5,564 standard objects it reports nothing but XPP015.
@@ -80,6 +89,6 @@ Its data (`scripts/xpp_xml_facts.json`) comes from 143,603 standard XML files on
 | X++ patterns: event handlers, CoC, prepopulation, selects, form control access | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-classes.md` |
 | XML templates | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-templates.md` |
 | Build errors and fixes | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-errors.md` |
-| Asset Management tables and joins (legacy: TAG doesn't use them, XPP019) | `${CLAUDE_PLUGIN_ROOT}/reference/asset-management.md` |
+| Asset Management tables and joins (legacy: for reading an earlier model) | `${CLAUDE_PLUGIN_ROOT}/reference/asset-management.md` |
 | The d365fo MCP: tools, quirks, d365fo.tools equivalents | `${CLAUDE_PLUGIN_ROOT}/reference/d365fo-mcp.md` |
 | Dev-only SysTest runner inside the AOS | `${CLAUDE_PLUGIN_ROOT}/reference/xpp-systest-runner.md` |

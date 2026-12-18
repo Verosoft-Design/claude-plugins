@@ -34,18 +34,22 @@ breaks a build or the metadata reader before you ever reach Visual Studio:
   XPP016 warning  Chain of Command wrapper (calls `next`) with a default parameter value
   XPP017 error    X++ reserved word used as a variable or parameter name (count, index, next, order, ...)
   XPP018 warning  select statement with `order by` after `where`
-  XPP019 error    refers to an object whose name starts with a denied prefix, ignoring case
-                  (default EntAsset: Microsoft's Asset Management); set denyPrefixes in
-                  .fno-xpp.json. Comments and plain X++ string literals don't count; label IDs
-                  and names passed to tableName2Id, className2Id or new MenuFunction do
+  XPP019 error    refers to an object whose name starts with a denied prefix, ignoring case, or a
+                  Descriptor that references a denied module. Off until the project sets
+                  denyMicrosoftMaintenance (Microsoft's Asset Management: EntAsset*) or
+                  denyPrefixes in .fno-xpp.json. Comments and plain X++ string literals don't
+                  count; label IDs and names passed to tableName2Id, className2Id or new
+                  MenuFunction do
   XPP020 error    public data entity whose PublicEntityName or PublicCollectionName isn't in the
-                  API contract, or isn't the pair the contract gives (only when a contract is
-                  configured; see fno_config.py); a warning when the contract can't be read
+                  API contract (with the project's contractPrefix, if it sets one), or isn't the
+                  pair the contract gives (only when a contract is configured; see fno_config.py);
+                  a warning when the contract can't be read
   XPP021 warning  OData action ([SysODataAction] or [SysODataActionAttribute]) that isn't an action
                   of this entity in the API contract
 
 FNO_XPP_LINT=0 disables the hook. FNO_XPP_PREFIX overrides the inferred object prefix.
-FNO_XPP_DENY_PREFIXES and FNO_XPP_CONTRACT override .fno-xpp.json (see scripts/fno_config.py).
+FNO_XPP_DENY_MICROSOFT_MAINTENANCE, FNO_XPP_DENY_PREFIXES and FNO_XPP_CONTRACT override
+.fno-xpp.json (see scripts/fno_config.py).
 """
 
 from __future__ import annotations
@@ -215,8 +219,11 @@ class Linter:
             self.add(line, "XPP001", "error", f"XML is not well-formed: {exc}")
             return self.findings
 
+        if self.path.parent.name == "Descriptor":
+            self.check_references(raw)
+            return self.findings
         located = fno_model.locate_object(self.path)
-        if self.path.suffix.lower() == ".rnrproj" or self.path.parent.name in ("Descriptor", "AxLabelFile") or not located:
+        if self.path.suffix.lower() == ".rnrproj" or self.path.parent.name == "AxLabelFile" or not located:
             return self.findings
         model_folder, ax_type, name = located
         meta = blank_cdata(raw)
@@ -388,22 +395,36 @@ class Linter:
         self.add(line_at(text, first[names[0]]), "XPP019", "error",
                  f"uses objects this repository doesn't allow: {shown} (prefixes "
                  f"{', '.join(settings.deny_prefixes)}, from {settings.deny_origin}). Build your own objects "
-                 "instead of extending or referencing these; change denyPrefixes in .fno-xpp.json only "
-                 "if the decision changed")
+                 "instead of extending or referencing these; change the setting only if the decision changed")
+
+    def check_references(self, raw: str) -> None:
+        """XPP019 on a Descriptor: a model reference that exists only to reach denied objects."""
+        model = fno_model.read_descriptor(self.path)
+        if not model or "microsoft" in model.publisher.lower():
+            return
+        settings = fno_config.load(self.path, self.project_dir)
+        for err in settings.errors:
+            self.add(1, "XPP000", "warning", f"repository settings: {err}")
+        denied = {m.lower() for m in settings.deny_modules}
+        for module in model.references:
+            if module.lower() in denied:
+                self.add(line_of(raw, f">{module}<"), "XPP019", "error",
+                         f"references the module {module}, which this repository doesn't allow (from "
+                         f"{settings.deny_origin}). Remove the reference and build your own objects")
 
     def check_contract(self, root: ET.Element, raw: str, settings: "fno_config.Config") -> None:
         """XPP020/XPP021. A public data entity's names and OData actions must be in the API contract."""
-        if settings.contract_path is None:
+        if not settings.contract_paths:
             return
         public = child(root, "IsPublic")
         if public is None or (public.text or "").strip() != "Yes":
             return
         try:
-            contract = fno_config.load_contract(settings.contract_path)
+            contract = fno_config.load_contracts(settings.contract_paths, settings.contract_prefix)
         except fno_config.ContractError as exc:
             self.add(1, "XPP020", "warning", f"the API contract can't be checked: {exc}")
             return
-        cname = settings.contract_path.name
+        cname = " + ".join(p.name for p in settings.contract_paths)
         names = {}
         for prop in ("PublicEntityName", "PublicCollectionName"):
             el = child(root, prop)
@@ -412,7 +433,12 @@ class Linter:
 
         def case_hint(value: str, known: set[str]) -> str:
             near = sorted(n for n in known if n.lower() == value.lower())
-            return f"; it differs only in case from '{near[0]}'" if near else ""
+            if near:
+                return f"; it differs only in case from '{near[0]}'"
+            full = fno_config.published(settings.contract_prefix, value)
+            if full != value and full in known:
+                return f"; the contract's '{value}' is published as '{full}' here (contractPrefix)"
+            return ""
 
         grow = ". Use the reference API's name, or add it to the contract first if the API is meant to grow"
         if entity not in contract.entity_types:
