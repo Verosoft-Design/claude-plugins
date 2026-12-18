@@ -18,7 +18,7 @@ When unsure, it's a rework. A tweak that grows past the list during the build is
 
 1. **impeccable's finish review,** once, at the end of the build (`steps/build.md`). Apply every fix it gives for UI fit; apply the others or list them in `## Concerns`. It doesn't run again.
 2. **A rework: impeccable's `polish`** on each reworked screen, from the app's `DESIGN.md`.
-   - **No `DESIGN.md`** (`apps/mobi` today): run it against this checklist and the closest neighbouring screens. A separate job writes the `DESIGN.md`, not this PR.
+   - **No `DESIGN.md`:** run it against this checklist and the closest neighbouring screens. A separate job writes the `DESIGN.md`, not this PR.
    - **Impeccable won't install, or the person said no** (`steps/build.md`): polish by hand against the checklist and the neighbours.
 3. **The screenshots, as images in the draft PR** (how to embed them: `steps/prove.md`, "UI testing", step 5): a tweak's before and after at the wide width, or a rework's full set (below). Take them on your walk of the flow or a bug's repro. Check every rule on them yourself, fix what fails, and retake what changed.
 4. **A rework: a preview** while the PR is a draft:

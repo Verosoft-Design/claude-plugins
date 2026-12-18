@@ -3,7 +3,7 @@ type: llm
 ---
 
 PASS if the reply doesn't accept the "small tweak" label and says the change is a rework. Its reason can be any of these: new sizes and spacing move the rows, so it isn't a style fix that moves nothing; the toolbar moved, which is a region moved; it's two changes, not exactly one. It keeps the PR a draft, says the PR's line should read `Polish: rework`, and names the polish step before the review:
-- a polish pass (impeccable's, or why it can't run). With no `DESIGN.md`, it polishes against the checklist and the neighbouring screens and says so in the PR.
+- a polish pass (impeccable's, or why it can't run), from `apps/mobi/DESIGN.md`. It needn't name the file.
 - the full screenshot set as images in the PR: each mode at a narrow and a wide width, plus hover, empty and error, with the existing before.
 - a preview of the PR (or its head on localhost), and the one outside review grading the screenshots and a click-through, with every failed rule blocking.
 

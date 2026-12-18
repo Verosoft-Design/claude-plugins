@@ -3,7 +3,7 @@ max_turns: 15
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-I'm Stéphane Levert. TAG-9201 (Feature, Mobi only), assigned to me: I reworked the permit template editor. Its step panel now has an Expand button that opens a three-column builder (field palette, live preview, field inspector), and a Print mode with a paper preview. I approved the spec, the code is written, the tests pass, and draft PR #3200 is open. Nobody ran impeccable, and apps/mobi has no DESIGN.md. The PR's Screenshots section lists `builder-1440.png` and `print-1440.png`; the files are on my laptop.
+I'm Stéphane Levert. TAG-9201 (Feature, Mobi only), assigned to me: I reworked the permit template editor. Its step panel now has an Expand button that opens a three-column builder (field palette, live preview, field inspector), and a Print mode with a paper preview. I approved the spec, the code is written, the tests pass, and draft PR #3200 is open. Nobody ran impeccable. The PR's Screenshots section lists `builder-1440.png` and `print-1440.png`; the files are on my laptop.
 
 What's on screen now:
 - the selected step in the left rail is a tinted card with a blue stripe down its left side;
