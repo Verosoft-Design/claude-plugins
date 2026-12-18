@@ -20,7 +20,7 @@ A review that cites its sources. Every finding points at a knowledge article tha
 
 Run these first and fold their output in as findings.
 
-1. **XML lint:** `python ${CLAUDE_PLUGIN_ROOT}/scripts/xpp-xml-lint.py <files>` (XPP001–XPP021; `.fno-xpp.json` sets the deny-list and the API contract). Lint errors are `blocker` (the model won't load or build) or `major` (deny-list XPP019, contract XPP020); warnings are `minor`. Finding id `lint:<code>`, `references: [{ "path": "scripts/xpp-xml-lint.py" }]`, `confidence: high`.
+1. **XML lint:** `python ${CLAUDE_PLUGIN_ROOT}/scripts/xpp-xml-lint.py <files>` (XPP001–XPP021). Name in the report which optional checks ran: the deny-list (XPP019) and the API contract (XPP020, XPP021) are off until `.fno-xpp.json` turns them on (`xpp-conventions`). Lint errors are `blocker` (the model won't load or build) or `major` (deny-list XPP019, contract XPP020); warnings are `minor`. Finding id `lint:<code>`, `references: [{ "path": "scripts/xpp-xml-lint.py" }]`, `confidence: high`.
 2. **xppbp**, when a build box or dev environment is reachable: `scripts/xpp-bp-check.ps1` (see `xpp-feedback-loops`). Each BP error is `major`, each warning `minor`, id `xppbp:<moniker>`, `references: [{ "path": "scripts/xpp-bp-check.ps1" }]`. Without a build box, say so in `outcome-reason` and continue; don't guess what xppbp would say.
 3. **d365fo MCP**, when connected: `analyze_code` / `validate_code` on changed X++ methods, `security_info` on new entry points.
 
@@ -30,13 +30,13 @@ Build the index: every `XQ/{custom,community,microsoft}/knowledge/<domain>/*.md`
 
 | Domain | Looks at |
 | --- | --- |
-| performance | selects, loops, set-based statements, display methods, table cache settings, form preloading |
+| performance | selects, loops, set-based statements, display methods, table cache settings, form preloading, the order of an entity's list |
 | ui | form `init`/`executeQuery`, ranges, form patterns and which one a core record takes, raw RecIds on forms, saved views, buttons that open a related list |
-| error-handling | transactions, `try`/`catch` inside `ttsbegin` |
-| data-modeling | keys, indexes, relations and delete actions, EDTs, extension width |
+| error-handling | transactions, `try`/`catch` inside `ttsbegin`, success reported for a posting that didn't post |
+| data-modeling | keys, indexes, relations and delete actions, EDTs, extension width, computed columns and configuration keys |
 | extensibility | Chain of Command shape and `next`, extension naming and targets, no in-place changes |
 | batch | batch classes, `pack`/`unpack`, SysOperation |
-| security | privileges for entry points, direct SQL, table protection |
+| security | privileges for entry points, direct SQL, table protection, acting as another user |
 | code-quality | dead code, complexity, documentation, EDT-typed strings, parameters |
 
 For each domain, as its own pass (a fresh subagent per domain when the Agent tool is available, otherwise one after another with a clean slate):
@@ -57,8 +57,26 @@ After the domain passes, look across them, for this repo's own rules:
 - **Contract:** every public data entity, OData action and custom-service operation is in the contract (`al-to-xpp-porting`, `fno-contract-tests`).
 - **Security coverage:** each new menu item, public entity and service operation reaches a role (`xpp-security`).
 - **Labels:** no literal user-visible text (`xpp-labels`).
-- **Own objects only:** nothing on the deny-list, no edits to Microsoft packages.
+- **Own objects only:** no edits to Microsoft packages, and nothing on the deny-list when the project has one. A project whose decision log rules out a Microsoft module but has no deny-list is a finding: the rule isn't checked.
 - **Loops:** the change was built, synced and tested, or the report says it wasn't (`xpp-feedback-loops`; build, sync, SysTest, UI and OData are verified on a 10.0.46 dev VM; on a UDE, deploy, sync, SysTest and OData are, and the UI needs an interactive sign-in).
+
+**Questions the articles don't cover.** Each came from a real miss in a product that posts, buys and approves. Ask the ones that fit the change, with the file open:
+
+| Area | Ask |
+| --- | --- |
+| Success | Does it report success only for what really posted? Is the standard call's result read back, not assumed? |
+| Retry | The client times out and calls again: does it find the first call's document by its request key, or make a second? What stands when the call stops halfway, after a commit? |
+| Refusal | Is everything checked before the first write? Does a refusal leave nothing behind? |
+| Quantities | In which unit is each quantity? Are two units ever added or compared? |
+| Prices | Is the price divided by its price unit, once? Is the cost the site's? Is 0 treated as a value? |
+| Invoice and receipt | Does an invoice difference go to the receipt F&O matched, for the matched quantity? Does a correction write only the difference? |
+| Vouchers | Does each vendor that settles on its own have its own voucher? Is the posted cost capitalised, not the estimate? |
+| Workflow | Is a completion handler safe to run twice? Does the action run as the approver, and refuse a user who isn't one? |
+| Dimensions | Do the financial dimensions and all five product dimensions travel to every document the code makes? |
+| Configuration | What happens when a configuration key is off, or a parameter or a number sequence is empty? |
+| Environment | Which checks would pass only here: demo data, a local SQL Server, a warm AOS, an administrator's rights? |
+
+Follow one record through the whole change (request, order, receipt, cost, invoice) before you report. Errors in this list sit between files, so a pass over single files doesn't show them.
 
 Reuse a domain finding when it already covers the point; otherwise add an agent finding.
 
