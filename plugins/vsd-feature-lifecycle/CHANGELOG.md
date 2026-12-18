@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 — 2026-12-17
+
+- **Mobi has a `DESIGN.md`** (`apps/mobi/DESIGN.md`, mobi #3181), so `ui-polish.md` no longer names `apps/mobi` as an app without one, and a Mobi rework is polished from it. The fallback for an app that has none is unchanged.
+- **Evals:** `polish-rework-blocks-merge` and `polish-tweak-label-is-rework` no longer say or expect that Mobi has none.
+
 ## 0.8.0 — 2026-12-17
 
 TAG's release notes list what the AL app retires, as Stéphane asked on 2026-12-17, so consultants and partners see it before they update.
