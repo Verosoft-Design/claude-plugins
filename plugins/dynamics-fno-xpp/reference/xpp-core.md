@@ -147,5 +147,6 @@ Stop and ask if:
 - `xpp-tables.md`: table relations, delete actions, RecId EDTs
 - `xpp-templates.md`: XML templates (EDT, table, class, enum, form)
 - `xpp-errors.md`: build errors and their fixes
-- `asset-management.md`: Asset Management tables and joins (legacy: TAG doesn't use them; XPP019)
+- `asset-management.md`: Asset Management tables and joins (legacy: for reading an earlier model)
+- `odata-paging.md`: paging, keyset actions and list order on data entities
 - `d365fo-mcp.md`: the MCP tools, and what was found when testing them on 10.0.46
