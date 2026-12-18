@@ -1,0 +1,13 @@
+{
+  "description": "What only F&O has, as the second file of a \"contract\" list in .fno-xpp.json. Names are written without the contractPrefix, like the main file's: the lint adds it. An entity the main file already has is listed for its extra actions only, without a set name.",
+  "entities": [
+    {
+      "entityName": "widget",
+      "actions": ["nextPage"]
+    },
+    {
+      "entityName": "widgetUsage",
+      "entitySetName": "widgetUsages"
+    }
+  ]
+}

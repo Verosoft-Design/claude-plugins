@@ -75,6 +75,37 @@ class ConfigTests(TempTest):
                 write(self.root / '.fno-xpp.json', json.dumps(bad))
                 self.assertTrue(config.load(self.root / 'a' / 'b.xml').errors)
 
+    def test_unknown_setting_is_reported_with_the_one_meant(self):
+        # A misspelled setting must not read as "off": the ban is off by default, so nothing else would say so.
+        for key in ('denyMicrosoftMaintainance', 'denymicrosoftmaintenance'):
+            with self.subTest(key=key):
+                write(self.root / '.fno-xpp.json', json.dumps({key: True}))
+                cfg = config.load(self.root / 'a' / 'b.xml')
+                self.assertEqual(len(cfg.errors), 1, cfg.errors)
+                self.assertIn(f"unknown setting '{key}'", cfg.errors[0])
+                self.assertIn('did you mean denyMicrosoftMaintenance', cfg.errors[0])
+                self.assertEqual(cfg.deny_prefixes, [])
+        write(self.root / '.fno-xpp.json', json.dumps({'colour': 'red'}))
+        error = config.load(self.root / 'a' / 'b.xml').errors[0]
+        self.assertNotIn('did you mean', error)
+        self.assertIn('contractPrefix', error, 'names the settings that exist')
+
+    def test_contract_prefix_without_a_contract_is_reported(self):
+        write(self.root / '.fno-xpp.json', json.dumps({'contractPrefix': 'cto'}))
+        self.assertTrue(any('contractPrefix does nothing without contract' in e for e in config.load(self.root / 'a' / 'b.xml').errors))
+        with patch.dict(os.environ, {'FNO_XPP_CONTRACT': 'api/contract.json'}):
+            self.assertEqual(config.load(self.root / 'a' / 'b.xml').errors, [], 'the contract may come from the environment')
+
+    def test_says_whether_each_optional_check_was_decided(self):
+        cfg = config.load(self.root / 'a' / 'b.xml')
+        self.assertEqual((cfg.maintenance_decided, cfg.contract_decided), (False, False))
+        write(self.root / '.fno-xpp.json', json.dumps({'denyMicrosoftMaintenance': False, 'contract': []}))
+        cfg = config.load(self.root / 'a' / 'b.xml')
+        self.assertEqual((cfg.maintenance_decided, cfg.contract_decided), (True, True))
+        self.assertEqual((cfg.deny_prefixes, cfg.contract_paths, cfg.errors), ([], [], []))
+        write(self.root / '.fno-xpp.json', json.dumps({'denyMicrosoftMaintenance': 'yes'}))
+        self.assertFalse(config.load(self.root / 'a' / 'b.xml').maintenance_decided, 'a wrong value decides nothing')
+
     def test_config_file_found_upwards(self):
         write(self.root / '.fno-xpp.json', json.dumps({'denyPrefixes': ['EntAsset', 'Foo'], 'contract': 'api/contract.json'}))
         cfg = config.load(self.root / 'Pkg' / 'Model' / 'AxTable' / 'X.xml')
@@ -180,6 +211,13 @@ class ContractTests(TempTest):
         c = config.load_contract(example)
         self.assertEqual((c.entity_types, c.entity_sets, c.actions), ({'widget'}, {'widgets'}, {'release'}))
 
+    def test_documented_fno_only_example_joins_the_contract(self):
+        # The second file takes the contract's plain names too: contractPrefix adds the prefix to both files.
+        reference = Path(__file__).resolve().parents[1] / 'reference'
+        c = config.load_contracts([reference / 'api-contract.example.json', reference / 'api-contract.fno-only.example.json'], prefix='cto')
+        self.assertEqual(c.sets_of_type, {'ctoWidget': {'ctoWidgets'}, 'ctoWidgetUsage': {'ctoWidgetUsages'}})
+        self.assertEqual(c.actions_of_type, {'ctoWidget': {'release', 'nextPage'}})
+
     def test_json_that_is_not_a_contract_is_an_error(self):
         # A file of another shape must not read as an empty contract: every name would look wrong.
         with self.assertRaisesRegex(config.ContractError, "'entities'"):
@@ -197,6 +235,18 @@ class ContractTests(TempTest):
         self.assertEqual(c.unbound_actions, {'widgetPage'})
         with self.assertRaises(config.ContractError):
             config.load_contracts([a, self.root / 'missing.json'])
+
+    def test_files_that_disagree_on_an_entity_set_are_an_error(self):
+        # Merged, both names would pass, and the entity could be published under either.
+        a = write(self.root / 'a.json', json.dumps({'entities': [{'entityName': 'widget', 'entitySetName': 'widgets'}]}))
+        b = write(self.root / 'b.json', json.dumps({'entities': [{'entityName': 'widget', 'entitySetName': 'widgetList'}]}))
+        with self.assertRaisesRegex(config.ContractError, "widget.*widgets.*widgetList"):
+            config.load_contracts([a, b])
+        cased = write(self.root / 'cased.json', json.dumps({'entities': [{'entityName': 'Widget', 'entitySetName': 'widgetList'}]}))
+        with self.assertRaises(config.ContractError, msg='with a prefix, widget and Widget are published as one name'):
+            config.load_contracts([a, cased], prefix='cto')
+        same = write(self.root / 'same.json', json.dumps({'entities': [{'entityName': 'widget', 'entitySetName': 'widgets', 'actions': ['hold']}]}))
+        self.assertEqual(config.load_contracts([a, same]).sets_of_type, {'widget': {'widgets'}})
 
     def test_prefix_applies_to_entity_and_set_names_not_actions(self):
         p = write(self.root / 'c.json', json.dumps({'entities': [

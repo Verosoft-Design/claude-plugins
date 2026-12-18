@@ -21,7 +21,9 @@ no comments, no trailing commas.
     denyPrefixes              other objects nobody may reference or extend, matched ignoring case
     contract                  relative to the settings file; JSON (below) or OData $metadata (EDMX).
                               A list of files is read as one contract: for example the reference API's,
-                              plus a file of your own with the names only F&O has
+                              plus a file of your own with the names only F&O has (without the prefix,
+                              like the rest). Two files may not give one entity different sets.
+                              [] records that the project has none
     contractPrefix            entity and entity set names are published as <prefix><Name>, the contract's
                               name with its first letter upper-cased (widgets -> ctoWidgets), so no
                               standard entity can own one. Action names keep the contract's
@@ -29,7 +31,8 @@ no comments, no trailing commas.
     FNO_XPP_DENY_PREFIXES     comma-separated prefixes, instead of denyPrefixes; empty for none
     FNO_XPP_CONTRACT          path to the contract file (relative paths resolve against CLAUDE_PROJECT_DIR)
 
-Without any setting, nothing is denied and no contract is checked.
+Without any setting, nothing is denied and no contract is checked. A setting this file doesn't know
+is reported, with the name it looks like: misspelled, it would read as "off".
 
 Contract file, JSON form:
 
@@ -50,6 +53,7 @@ are read; a bound action belongs to the type of its first parameter, an unbound 
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -58,6 +62,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 CONFIG_NAME = ".fno-xpp.json"
+SETTINGS = ("denyMicrosoftMaintenance", "denyPrefixes", "contract", "contractPrefix")
 # Microsoft's Asset Management: the prefix of its objects, and the package that holds them (survey of
 # the standard metadata on 10.0.46; see xpp_xml_facts.json).
 MAINTENANCE_PREFIX = "EntAsset"
@@ -77,6 +82,8 @@ class Config:
     contract_prefix: str = ""
     source: Path | None = None              # the .fno-xpp.json that applied, if any
     deny_origin: str = ""                   # which settings the denied names come from
+    maintenance_decided: bool = False       # the project (or the environment) said yes or no
+    contract_decided: bool = False          # the project (or the environment) named one, or said there is none
     errors: list[str] = field(default_factory=list)
 
 
@@ -157,6 +164,13 @@ def _prefix_list(value) -> list[str] | None:
     return [v.strip() for v in value if v.strip()]
 
 
+def _unknown_setting(source: Path, key: str) -> str:
+    known = {name.lower(): name for name in SETTINGS}
+    close = difflib.get_close_matches(key.lower(), known, n=1)
+    hint = f"did you mean {known[close[0]]}?" if close else f"the settings are {', '.join(SETTINGS)}"
+    return f"{source}: unknown setting '{key}' is ignored; {hint}"
+
+
 def load(file_path: Path, project_dir: Path | None = None) -> Config:
     """Settings that apply to `file_path`."""
     cfg = Config()
@@ -173,6 +187,9 @@ def load(file_path: Path, project_dir: Path | None = None) -> Config:
             cfg.errors.append(f"{source} can't be read, so its settings are ignored (plain JSON only: "
                               f"no comments, no trailing commas): {exc}")
             data = {}
+        for key in data:
+            if key not in SETTINGS:
+                cfg.errors.append(_unknown_setting(source, key))
         if "denyPrefixes" in data:
             prefixes = _prefix_list(data["denyPrefixes"])
             if prefixes is None:
@@ -184,6 +201,7 @@ def load(file_path: Path, project_dir: Path | None = None) -> Config:
         if "denyMicrosoftMaintenance" in data:
             if isinstance(data["denyMicrosoftMaintenance"], bool):
                 maintenance = data["denyMicrosoftMaintenance"]
+                cfg.maintenance_decided = True
                 origins["maintenance"] = f"denyMicrosoftMaintenance in {source}"
             else:
                 cfg.errors.append(f"{source}: denyMicrosoftMaintenance must be true or false")
@@ -191,6 +209,7 @@ def load(file_path: Path, project_dir: Path | None = None) -> Config:
         paths = [contract] if isinstance(contract, str) else contract
         if isinstance(paths, list) and all(isinstance(c, str) for c in paths):
             cfg.contract_paths = [source.parent / c.strip() for c in paths if c.strip()]
+            cfg.contract_decided = True
         elif contract is not None:
             cfg.errors.append(f"{source}: contract must be a path or a list of paths")
         prefix = data.get("contractPrefix", "")
@@ -206,6 +225,7 @@ def load(file_path: Path, project_dir: Path | None = None) -> Config:
     env_maintenance = os.environ.get("FNO_XPP_DENY_MICROSOFT_MAINTENANCE", "").strip().lower()
     if env_maintenance in ("1", "true", "0", "false"):
         maintenance = env_maintenance in ("1", "true")
+        cfg.maintenance_decided = True
         origins["maintenance"] = "FNO_XPP_DENY_MICROSOFT_MAINTENANCE"
     elif env_maintenance:
         cfg.errors.append("FNO_XPP_DENY_MICROSOFT_MAINTENANCE must be 1 or 0")
@@ -224,6 +244,9 @@ def load(file_path: Path, project_dir: Path | None = None) -> Config:
             base = project_dir or (Path(os.environ["CLAUDE_PROJECT_DIR"]) if os.environ.get("CLAUDE_PROJECT_DIR") else Path.cwd())
             p = base / p
         cfg.contract_paths = [p]
+        cfg.contract_decided = True
+    if cfg.contract_prefix and not cfg.contract_paths:
+        cfg.errors.append(f"{cfg.source}: contractPrefix does nothing without contract")
     return cfg
 
 
@@ -315,11 +338,19 @@ def published(prefix: str, name: str) -> str:
 def load_contracts(paths: list[Path], prefix: str = "") -> Contract:
     """The files read as one contract, with entity and entity set names as F&O publishes them."""
     merged = Contract()
+    named_by: dict[str, Path] = {}          # entity type -> the file that gave its entity set
     for path in paths:
         try:
             c = load_contract(path)
         except ContractError as exc:
             raise ContractError(str(exc) if str(path) in str(exc) else f"{path}: {exc}") from exc
+        for entity_type, sets in c.sets_of_type.items():
+            name, ours = published(prefix, entity_type), {published(prefix, s) for s in sets}
+            earlier = merged.sets_of_type.get(name, ours)
+            if earlier != ours:
+                raise ContractError(f"{named_by[name]} and {path} give '{entity_type}' different entity sets: "
+                                    f"{', '.join(sorted(earlier))} and {', '.join(sorted(ours))}")
+            named_by.setdefault(name, path)
         merged.entity_types |= {published(prefix, t) for t in c.entity_types}
         merged.entity_sets |= {published(prefix, s) for s in c.entity_sets}
         merged.actions |= c.actions
