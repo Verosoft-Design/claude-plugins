@@ -65,9 +65,9 @@ Process discipline (brainstorming, plans, TDD, debugging, verification) comes fr
 - `playwright`: `@playwright/mcp`, from a global install. Extra flags in `FNO_PLAYWRIGHT_ARGS`.
 
 **Hooks** (`hooks/hooks.json`; exec form `node scripts/run-python.mjs <script>`, which finds Python on Windows and Unix):
-- `SessionStart` → `scripts/session-start.py`, silent outside F&O repos.
+- `SessionStart` → `scripts/session-start.py`, silent outside F&O repos. It also says whether the lint's deny-list and contract check are on, and reports mistakes in `.fno-xpp.json`.
 - `PostToolUse` on Edit/Write → `scripts/xpp-xml-lint.py` (`FNO_XPP_LINT=0` disables it). It is also a CLI: `python scripts/xpp-xml-lint.py <files>`.
-  - Repository settings in `.fno-xpp.json` (plain JSON), found walking up from the edited file to the repository root (a `.git` folder, or a `.git` file in a worktree): `denyMicrosoftMaintenance` (`true` bans Microsoft's Asset Management), `denyPrefixes` (other prefixes to ban), `contract` (JSON like `reference/api-contract.example.json`, or a saved OData `$metadata`; a path or a list of paths) and `contractPrefix` (the prefix the model puts before the contract's entity names). Nothing is denied and no contract is checked without them. `FNO_XPP_DENY_MICROSOFT_MAINTENANCE`, `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file.
+  - Repository settings in `.fno-xpp.json` (plain JSON), found walking up from the edited file to the repository root (a `.git` folder, or a `.git` file in a worktree): `denyMicrosoftMaintenance` (`true` bans Microsoft's Asset Management), `denyPrefixes` (other prefixes to ban), `contract` (JSON like `reference/api-contract.example.json`, or a saved OData `$metadata`; a path or a list of paths) and `contractPrefix` (the prefix the model puts before the contract's entity names). Nothing is denied and no contract is checked without them. A setting the lint doesn't know is reported (XPP000). `FNO_XPP_DENY_MICROSOFT_MAINTENANCE`, `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file.
 
 **Agent:** `fno-explorer`, read-only standard-code lookups with citations.
 
@@ -94,6 +94,7 @@ Process discipline (brainstorming, plans, TDD, debugging, verification) comes fr
 - `d365fo-mcp.md`: the MCP's tools and the quirks found on 10.0.46;
 - `xpp-systest-runner.md`: the dev-only service that runs SysTest inside the AOS (`xpp-run-tests`);
 - `api-contract.example.json`: the shape of a contract file for the lint and `fno-contract-tests`;
+- `api-contract.fno-only.example.json`: the second file of a contract, with what only F&O has;
 - `asset-management.md` is kept for reading the earlier TAG model only: TAG builds its own objects, and a project that turns on `denyMicrosoftMaintenance` gets XPP019 on every `EntAsset*` name.
 
 ## How it maps to business-central-al
@@ -122,6 +123,6 @@ Process discipline (brainstorming, plans, TDD, debugging, verification) comes fr
 
 ## Maintaining
 
-Run the tests: `python3 -m unittest discover -s plugins/dynamics-fno-xpp/tests` (215 tests, standard library only; 0.1.0's ran on Linux and on Windows with Python 3.13). The 52 tests of `ude-provision.ps1` and `ude-deploy.ps1` need PowerShell (`pwsh` or `powershell` on PATH, or its path in `FNO_PWSH`) and are skipped without it; they run the scripts against stand-ins (pac, the admin module, a fake az with a local HTTP server, CreatePackage, ModelUtil), never a tenant. They run under PowerShell 7, so they don't reach what only Windows PowerShell 5.1 and the build VM have: the handling of a native tool's stderr, `taskkill` on a pac that ran out of time, and the default `-PlatformVersion` (the file version of `ModelUtil.exe`; every test passes one). Those ran on the build VM with the real tools (`fno-ude` section 4). `fno-service-account.py`'s tests use a local fake of F&O's OData entities. Validate with `claude plugin validate plugins/dynamics-fno-xpp --strict` and `claude plugin validate .` from the repo root. `scripts/xpp_xml_facts.json` is data from a 10.0.46 survey; refresh it when the platform moves.
+Run the tests: `python3 -m unittest discover -s plugins/dynamics-fno-xpp/tests` (221 tests, standard library only; 0.1.0's ran on Linux and on Windows with Python 3.13). The 52 tests of `ude-provision.ps1` and `ude-deploy.ps1` need PowerShell (`pwsh` or `powershell` on PATH, or its path in `FNO_PWSH`) and are skipped without it; they run the scripts against stand-ins (pac, the admin module, a fake az with a local HTTP server, CreatePackage, ModelUtil), never a tenant. They run under PowerShell 7, so they don't reach what only Windows PowerShell 5.1 and the build VM have: the handling of a native tool's stderr, `taskkill` on a pac that ran out of time, and the default `-PlatformVersion` (the file version of `ModelUtil.exe`; every test passes one). Those ran on the build VM with the real tools (`fno-ude` section 4). `fno-service-account.py`'s tests use a local fake of F&O's OData entities. Validate with `claude plugin validate plugins/dynamics-fno-xpp --strict` and `claude plugin validate .` from the repo root. `scripts/xpp_xml_facts.json` is data from a 10.0.46 survey; refresh it when the platform moves.
 
 MIT. See `LICENSE`.

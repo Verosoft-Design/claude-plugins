@@ -60,7 +60,9 @@ After the domain passes, look across them, for this repo's own rules:
 - **Own objects only:** no edits to Microsoft packages, and nothing on the deny-list when the project has one. A project whose decision log rules out a Microsoft module but has no deny-list is a finding: the rule isn't checked.
 - **Loops:** the change was built, synced and tested, or the report says it wasn't (`xpp-feedback-loops`; build, sync, SysTest, UI and OData are verified on a 10.0.46 dev VM; on a UDE, deploy, sync, SysTest and OData are, and the UI needs an interactive sign-in).
 
-**Questions the articles don't cover.** Each came from a real miss in a product that posts, buys and approves. Ask the ones that fit the change, with the file open:
+### Questions the articles don't cover
+
+Each came from a real miss in a product that posts, buys and approves. Ask the ones that fit the change, with the file open:
 
 | Area | Ask |
 | --- | --- |
@@ -78,7 +80,13 @@ After the domain passes, look across them, for this repo's own rules:
 
 Follow one record through the whole change (request, order, receipt, cost, invoice) before you report. Errors in this list sit between files, so a pass over single files doesn't show them.
 
-Reuse a domain finding when it already covers the point; otherwise add an agent finding.
+Reuse a domain finding when it already covers the point. Otherwise, a wrong answer to a question is a **question finding**:
+
+- `id` = `question:<area>`, the table's area in lower case with hyphens (`question:prices`, `question:invoice-and-receipt`); `references: [{ "path": "skills/xpp-review/SKILL.md" }]`; `domain` = `Cross-cutting`.
+- Severity up to `major`. A `major` needs the scenario in its message: the input, the lines it goes through, and the wrong amount, document or state at the end ("price 250 per 100 pieces, line 84 takes 250 as the unit cost, so 10 pieces post 2,500 instead of 25"). Without one, it's `minor`.
+- Confidence `high` only when a test shows it; otherwise at most `medium`.
+
+Anything else across files that no article and no question covers is an agent finding, at most `minor` (section 3).
 
 ## 5. Report
 
@@ -90,7 +98,7 @@ One strict JSON document that validates against `XQ/schemas/findings-report.sche
 
 Then a short human summary: counts, the blockers and majors with clickable `file:line`, what wasn't checked (no build box, MCP offline) and why.
 
-**Never** cite an article you didn't open in this run, invent an article path, or raise an agent finding above `minor`.
+**Never** cite an article you didn't open in this run, invent an article path, raise an agent finding above `minor`, or give a question's reference to something its table doesn't ask.
 
 ## Sources
 

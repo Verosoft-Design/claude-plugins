@@ -9,20 +9,23 @@ Learn documents `$skip`, `$top`, `$orderby`, and server paging "with a maximum p
 | The client | Use |
 |---|---|
 | shows a few pages of a list | `$top` and `$skip`, with an `$orderby` that ends in a unique field |
-| walks the whole set (a sync, an export, an offline copy) | keyset paging through an action (section 2), or `nextLink` with no `Prefer` header |
+| walks a whole set that people change meanwhile (a sync, an export, an offline copy) | keyset paging through an action (section 2) |
+| walks a whole set that nobody changes during the walk | `nextLink`, with no `Prefer` header |
 | wants only what changed | change tracking or data events (`xpp-business-events`), not a walk |
 
 - Without `$orderby`, or with ties in it, SQL may order two pages differently: a row shows twice and another never.
-- `$skip` re-reads what it passes over, so late pages cost more. And when someone deletes a row on an earlier page during the walk, the next page skips one row. Keyset paging has neither problem.
+- `$skip` re-reads what it passes over, so late pages cost more. And when someone deletes a row on an earlier page during the walk, the next page skips one row; an added row makes one show twice. `nextLink` is the same thing: the link F&O writes holds `$skip` and `$top`. Keyset paging has neither problem.
 
 ## 2. Keyset paging needs an action
 
 "The next 100 rows after the last key" can't be written in F&O's `$filter`: `gt`, `ge`, `lt` and `le` on a string field are 400, and so is any range on a GUID. Give the entity a collection action that reads the page in X++, where SQL compares the strings with the same collation that orders them:
 
 ```xpp
+/// The rows after a key. For a walk WITHOUT a filter: a list that can be filtered needs
+/// one typed parameter for each filter, or its second page shows rows that the first one left out.
 [SysODataActionAttribute('nextPage', false),
- SysODataCollectionAttribute('return', Types::Record, 'Widget')]
-public static List nextPage(DataAreaId company, str after, boolean inclusive, int pageSize)
+ SysODataCollectionAttribute('return', Types::Record, 'MyWidgetEntity')]      // the entity's object name
+public static List nextPage(DataAreaId company, str after, int pageSize)
 {
     List rows = new List(Types::Record);
     MyWidgetEntity widget;
@@ -36,8 +39,8 @@ public static List nextPage(DataAreaId company, str after, boolean inclusive, in
     changecompany(company)
     {
         while select widget
-            order by Code, Id
-            where widget.Code > after || (inclusive && widget.Code == after)
+            order by Code                        // unique in the company, so it needs no tie-break
+            where widget.Code > after
         {
             rows.addEnd(widget);
             if (rows.elements() == pageSize)
@@ -50,15 +53,18 @@ public static List nextPage(DataAreaId company, str after, boolean inclusive, in
 }
 ```
 
+**The third argument of `SysODataCollectionAttribute`:** the entity's **object** name worked (`MyWidgetEntity`, not its public name; observed). Learn describes it as "The public name of the OData resource that is contained in the collection". [OData] With the public name it wasn't tried.
+
 Build it once as a class over any entity (SysDa: `SysDaQueryObject`, `top()`, typed `SysDaValueExpression`s) when more than one set needs it. Never build the query from text.
 
 **The contract with the client**
 
-- The client calls it only for the next page: `<key> gt '<last>'`, `$orderby=<key>` and `$top` become `after`, the key and `pageSize`. The first page and `$skip` pages stay plain reads, with the same order.
+- The client calls it only for the next page: `<key> gt '<last>'`, `$orderby=<key>` and `$top` become `after` and `pageSize`. An action that serves several orders takes the key's name as well, and refuses a name that isn't on its own list. The first page and `$skip` pages stay plain reads, with the same order.
 - It stops at a page shorter than `pageSize`.
 - The answer has the entity's own rows, serialized like a read. `$select` is ignored.
-- **The key must be unique in the company.** If it isn't, a run of equal keys longer than a page loses rows. Page on a unique key, or take the last `Id` too.
-- The client's other filter terms must reach the action. Parse them into typed comparisons. **Refuse what you can't express**, with a 400 and its name; never drop a term, or the client shows rows that the user filtered out. Hard cases: functions, `null`, a negated wildcard (SysDa has `like`, but neither `not` nor "not like").
+- **The key must be unique in the company.** If it isn't, a run of equal keys longer than a page loses rows. Page on a unique key. For a key with ties, order by the key and `Id`, and take the last `Id` as a parameter too.
+- The client's other filter terms must reach the action, which the sample above doesn't do. Give each one a parameter, or parse them into typed comparisons. **Refuse what you can't express**, with a 400 and its name; never drop a term, or the client shows rows that the user filtered out. Hard cases: functions, `null`, a negated wildcard (SysDa has `like`, but neither `not` nor "not like").
+- **`eq` with a `*` must mean the same on every page.** In a plain read it's a wildcard, so page 1 already matched `'A*'` that way. A typed `==` in the action compares the text, and page 2 comes back empty. Use `like` when the value holds a `*`, or refuse it.
 
 **Security.** Grant Invoke on the action in **both** the View and the Maintain privilege. Check the company and the caller's role in it inside the action: `changecompany` alone would let the caller choose any company (`xpp-custom-services`, section 4).
 
@@ -88,11 +94,11 @@ Build it once as a class over any entity (SysDa: `SysDaQueryObject`, `top()`, ty
 
 ## 6. Test it
 
-1. Seed more rows than two pages, with codes that differ only by case, a hyphen and a digit.
+1. Seed more rows than two pages, with codes that differ only by a hyphen or a digit. Codes that differ only by case can't be seeded on a unique key, because SQL ignores case: send `after` in the other case instead, and expect the same page.
 2. Walk the set both ways (`$skip`, then the action). Compare the keys in order, with no key twice and none missing.
 3. Insert and delete a row on an earlier page in the middle of the walk.
 4. Call the action as the integration user, as a user without the role in that company, and with a company that doesn't exist.
-5. Send a filter that the action can't express, and expect a 400.
+5. Walk a filtered list past its first page, also with a `*` in the filter, and compare it with `$skip` pages. Send a filter that the action can't express, and expect a 400.
 6. Time one page in the middle of the set, at the customer's row count.
 
 ## References
