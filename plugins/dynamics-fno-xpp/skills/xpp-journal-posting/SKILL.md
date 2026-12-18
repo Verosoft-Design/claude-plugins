@@ -18,6 +18,8 @@ Writing the transactions directly skips the posting profiles, the subledger tran
 
 ## 1. Pick the journal
 
+Goods that come from a vendor are received on their purchase order, not with a journal: `xpp-purchasing-inventory`, which also says when a transfer journal fits and when a transfer order does.
+
 | What posts | Journal (name's journal type) | Tables | Posted by |
 | --- | --- | --- | --- |
 | An amount between two ledger accounts (labour cost, a non-stocked item, other costs) | General journal (`LedgerJournalType::Daily`) | `LedgerJournalTable`, `LedgerJournalTrans` | `LedgerJournalCheckPost` |
@@ -109,6 +111,7 @@ transData.create();                              // line number, voucher, the li
 ```
 
 - Leave the issue's cost to F&O: "until inventory close or recalculation has been run, issue transactions are posted at the calculated running average cost price", and inventory close settles them. [Inventory close]
+- **The cost you read after posting isn't final**, and it can be 0 without being wrong. Read it from the posted transactions, keep the link to each journal line, and treat it as an estimate until inventory close. Site costs, price units and unit conversions: `xpp-purchasing-inventory` section 9.
 - One line per inventory dimension split (one per batch or serial).
 
 ## 4. Post with F&O's classes, inside the caller's transaction
