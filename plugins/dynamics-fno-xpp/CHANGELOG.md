@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.7.0 — 2026-12-18
+
+What a product's purchasing, planning and approval phases taught, and what its event phase needs. Platform claims cite Microsoft Learn pages read on 2026-12-18; the rest was observed on a 10.0.46 dev VM or on 10.0.49 UDEs, and says which. The event paths haven't been run on an environment, and the skill says so.
+
+### Changed: one setting to add
+
+- **Microsoft's maintenance objects are no longer denied by default.** XPP019 rejected every `EntAsset*` name unless a project turned it off; now a project turns it on. **A model that relied on the default must add a `.fno-xpp.json` with `"denyMicrosoftMaintenance": true`**, or nothing checks it any more. The setting also covers what the prefix missed: a model Descriptor that references the `EnterpriseAssetManagementAppSuite` module.
+- `FNO_XPP_DENY_PREFIXES` replaces `denyPrefixes` only. `FNO_XPP_DENY_MICROSOFT_MAINTENANCE` (1 or 0) is the new setting's own variable.
+
+### Added
+
+- **`xpp-purchasing-inventory`**, a new skill: orders and lines through their own methods, change management, confirmation, product receipts with batches and serial numbers, corrections, cost at receipt and at invoice, requisitions and their release, planned orders and firming, purchases for a project, movement, adjustment and transfer journals, units, item cost and price units. It names the refusals an agent will meet and what each one means.
+- **`xpp-workflow` sections 3 and 4: acting on an approval from code.** Submit, find the work item, approve, reject, request a change, delegate and recall, with the two steps a recall needs; then `runAs` as the approver, why each use needs a threat model, and the five checks to keep. Tests for the whole path with the batch job.
+- **`reference/odata-paging.md`**: keyset paging as a collection action (F&O refuses `gt` on strings), its contract with the client, what a list's order costs, ties, blank references, and how to test a walk.
+- **XPP020 and XPP021 read more kinds of contract.** `contractPrefix` checks names that the model publishes with a prefix (`ctoWidget` for the contract's `widget`), and `contract` takes a list of files, so what only F&O has sits in a file of its own. A JSON file with neither `entities` nor `actions` is now reported (XPP000); before, it read as an empty contract.
+- **Four review articles** (45 in all; the frontmatter validator reports 0 errors): computed columns and configuration keys, `runAs`, postings that didn't post, and the order of an entity's list.
+- 16 tests (215).
+
+### Reworked
+
+- **`xpp-business-events`**: which of the two kinds of event to use, a relay that keeps a Business Central client's code, how to make an entity fit for data events, what Dataverse changes about delivery (a webhook gets one more attempt, and only after a 502, 503 or 504, so Service Bus is the default for anything a client depends on), and the signal a client can rely on: company, stable ID, duplicates, order, deletes, a sweep and replay.
+- **`xpp-review`**: a table of questions that no single file answers (success, retry, units, price units, invoice differences, vouchers, workflow handlers, dimensions, configuration keys). The report says which optional lint checks ran.
+- **`fno-contract-tests`**: an outcome for each case and target (known difference, F&O only, setup, skipped), refusals and documents that post, prefixed names and F&O-only files, a leftovers check that can fail, and the final commit as the run that counts.
+
+### Lessons, each in the skill where an agent meets the problem
+
+- **`xpp-data-entities`, `xpp-db-sync`**: a computed column's SQL is written at database sync only. `SysComputedColumn` refuses a field whose configuration key is off; the sync then keeps the older view, and the app shows blanks with no error. Also: a table sync doesn't sync security, and which folders to delete after an object moves.
+- **`xpp-build`**: HTTP 500 for an ambiguous type from two `App_Code` builds in ASP.NET's temporary folder, and its fix; restart the batch service with the AOS.
+- **`fno-ude`, `xpp-run-tests`, `xpp-feedback-loops`**: the first heavy call after a deploy or restart can end in a 504 while the server still works, so warm up, then rerun once; one failed test can block the next ones; a dev VM that fails in standard tax code.
+- **`xpp-write-test`, `xpp-number-sequences`**: rolled-back tests use up numbers; dates allow for closed calendar days and periods; a failure inside an open transaction holds rows; what a rollback test can't see.
+- **`al-to-xpp-porting`**: rows for purchase documents, the requisition worksheet, approvals, and lists paged by a key range.
+
 ## 0.6.0 — 2026-12-16
 
 The rule for screens users work in, decided on 2026-12-16 after a product owner's review of a model's first F&O screens, and what building them taught. The rule is stated for any model. Each platform claim cites Microsoft Learn; where Learn is silent, the claim says what was observed on a 10.0.46 dev VM.
