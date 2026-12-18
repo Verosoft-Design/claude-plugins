@@ -233,7 +233,8 @@ Use a requisition when someone asks and a buyer orders. With the purpose *Consum
   | Status | To take it back |
   |---|---|
   | Draft | delete it |
-  | In review, Rejected | recall it (`xpp-workflow`, section 3). "When you recall a purchase requisition, you also recall all other purchase requisition lines." [Requisitions] The batch job makes it Draft; then delete it |
+  | In review | recall it (`xpp-workflow`, section 3). "When you recall a purchase requisition, you also recall all other purchase requisition lines." [Requisitions] The batch job makes it Draft; then delete it |
+  | Rejected | recall it the same way: **not observed**. Learn says that it can be resubmitted, and nothing about recalling it. [Requisitions] |
   | Approved | cancel it: `PurchReqCancel::construct().doCancel(purchReqTable)`. "Only purchase requisition lines that are approved can be canceled." [Requisitions] |
   | Closed | it became an order: "you must cancel the line on the fulfillment document that was generated for the purchase requisition line" [Requisitions] |
 - **Release** is a policy: automatic after approval, or by a buyer on *Release approved purchase requisitions*. [Requisitions] The order can land some seconds after the requisition reads Approved, so don't read it once and give up.

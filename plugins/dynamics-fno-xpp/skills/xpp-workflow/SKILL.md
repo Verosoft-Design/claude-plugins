@@ -199,7 +199,8 @@ private static void recallOrder(PurchId _purchId, WorkflowComment _reason)
         ttscommit;
     }
 
-    // 2. Put the order back to Draft. Not inside step 1: a retry finds nothing waiting, and the order still In review.
+    // 2. Put the order back to Draft. Outside step 1, so a repeated call gets here even when nothing waits any more.
+    //    Until the batch job has run, the instance probably still reads Pending, and a repeat cancels it again (not tried).
     order = PurchTable::find(_purchId);
     if (order.DocumentState == VersioningDocumentState::InReview
         || order.DocumentState == VersioningDocumentState::Rejected)
@@ -211,7 +212,7 @@ private static void recallOrder(PurchId _purchId, WorkflowComment _reason)
 }
 ```
 
-The two steps were observed in one go. A retry that finds only step 2 left to do is read from the code, not observed: test it.
+The two steps were observed in one go. Repeating the call after step 2 failed is read from the code, not observed. For about a minute, until the batch job has run, the instance probably still reads Pending, so the repeat calls `cancelWorkflow` a second time: nobody has tried that. After that minute, it finds nothing waiting and does step 2 only. Test both.
 
 **A requisition** takes the first step only, with `tableNum(PurchReqTable)`. There is no second call: the batch job makes it Draft. Wait for that with a limit (section 7), then edit, resubmit or delete it. (Observed on a 10.0.49 UDE, 2026-12-16 and 2026-12-17.) The batch job may still be writing it, so read it again and retry on an update conflict. What a cancel means in each status is in `xpp-purchasing-inventory`, section 5.
 

@@ -15,15 +15,20 @@ What a product's purchasing, planning and approval phases taught, and what its e
 - **`xpp-workflow` sections 3 and 4: acting on an approval from code.** Who runs each operation, at which transaction level, and what the document says right after; submit, find the work item, approve, reject, request a change, delegate and recall, with the two steps an order's recall needs; then `runAs` as the approver, why each use needs a threat model, and the five checks to keep. Tests for the whole path with the batch job.
 - **`reference/odata-paging.md`**: keyset paging as a collection action (F&O refuses `gt` on strings), its contract with the client, what a list's order costs, ties, blank references, and how to test a walk.
 - **XPP020 and XPP021 read more kinds of contract.** `contractPrefix` checks names that the model publishes with a prefix (`ctoWidget` for the contract's `widget`), and `contract` takes a list of files, so what only F&O has sits in a file of its own. A JSON file with neither `entities` nor `actions` is now reported (XPP020, a warning); before, it read as an empty contract. Two files that give one entity different set names are reported the same way. `reference/api-contract.fno-only.example.json` shows the second file.
-- **Mistakes in `.fno-xpp.json` are no longer silent** (XPP000): a setting the lint doesn't know, with the name it looks like, and `contractPrefix` without `contract`. The session start prints whether the deny-list and the contract check are on, what nobody has decided yet, and what's wrong in the file. `/fno-init` asks about each missing key, and writes a "no" down too (`false`, `[]`).
+- **Mistakes in `.fno-xpp.json` are no longer silent** (XPP000): a setting the lint doesn't know, with the name it looks like (keys that start with `_` or `$` are notes and are skipped), `"contract": null`, and `contractPrefix` without `contract`. The session start prints whether the deny-list and the contract check are on, what nobody has decided yet, and what's wrong in the file. `/fno-init` asks about each missing key, and writes a "no" down too (`false`, `[]`).
 - **Four review articles** (45 in all; the frontmatter validator reports 0 errors): computed columns and configuration keys, `runAs`, postings that didn't post, and the order of an entity's list.
-- 22 tests (221).
+- 25 tests (224).
 
 ### Reworked
 
 - **`xpp-business-events`**: which of the two kinds of event to use, a relay that keeps a Business Central client's code, how to make an entity fit for data events, what Dataverse changes about delivery (a webhook gets one more attempt, and only after a 502, 503 or 504, so Service Bus is the default for anything a client depends on; and where its queue stops holding a message), what isn't documented and must be captured first, and the signal a client can rely on: company, stable ID, duplicates, order, deletes, a sweep and replay.
 - **`xpp-review`**: a table of questions that no single file answers (success, retry, units, price units, invoice differences, vouchers, workflow handlers, dimensions, configuration keys). Its findings have an ID of their own and may be `major`, with a concrete scenario. The report says which optional lint checks ran.
 - **`fno-contract-tests`**: an outcome for each case and target (known difference, F&O only, setup, skipped), refusals and documents that post, prefixed names and F&O-only files, a leftovers check that can fail, and the final commit as the run that counts.
+
+### Corrected
+
+- The review article `xpp-coc-wrapper-shape` said that `next` inside a `try` block fails the build. Learn allows it inside `try`/`catch`/`finally` since Platform update 21, and the article now says so.
+- **`xpp-write-test`**: the sample that waits for another session's lock is rewritten from Learn's descriptions of the API.
 
 ### Lessons, each in the skill where an agent meets the problem
 

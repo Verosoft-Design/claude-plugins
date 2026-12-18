@@ -90,6 +90,18 @@ class ConfigTests(TempTest):
         self.assertNotIn('did you mean', error)
         self.assertIn('contractPrefix', error, 'names the settings that exist')
 
+    def test_a_key_that_starts_with_dollar_or_underscore_is_a_note(self):
+        # JSON has no comments, so people write "$schema" and "_comment".
+        write(self.root / '.fno-xpp.json', json.dumps({'$schema': 'x.json', '_comment': 'why', 'denyPrefixes': ['Foo']}))
+        cfg = config.load(self.root / 'a' / 'b.xml')
+        self.assertEqual((cfg.errors, cfg.deny_prefixes), ([], ['Foo']))
+
+    def test_a_null_contract_is_reported(self):
+        write(self.root / '.fno-xpp.json', json.dumps({'contract': None}))
+        cfg = config.load(self.root / 'a' / 'b.xml')
+        self.assertTrue(any('contract must be a path or a list of paths' in e for e in cfg.errors), cfg.errors)
+        self.assertEqual((cfg.contract_paths, cfg.contract_decided), ([], False))
+
     def test_contract_prefix_without_a_contract_is_reported(self):
         write(self.root / '.fno-xpp.json', json.dumps({'contractPrefix': 'cto'}))
         self.assertTrue(any('contractPrefix does nothing without contract' in e for e in config.load(self.root / 'a' / 'b.xml').errors))

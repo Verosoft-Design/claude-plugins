@@ -72,7 +72,7 @@ def lint_settings(packages: list[fno_model.Package], root: Path) -> list[str]:
         line = f"Lint settings ({fno_config.CONFIG_NAME}): deny-list {deny}; API contract check {contract}."
         unanswered = [name for name, decided in (("denyMicrosoftMaintenance", cfg.maintenance_decided),
                                                  ("contract", cfg.contract_decided)) if not decided]
-        if unanswered:
+        if unanswered and not cfg.unreadable:
             line += f" Not answered yet: {', '.join(unanswered)} (/fno-init, step 11, asks)."
         lines += [x for x in [line, *(f"  problem: {e}" for e in cfg.errors)] if x not in lines]
     return lines

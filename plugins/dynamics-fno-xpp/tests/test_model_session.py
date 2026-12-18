@@ -121,6 +121,14 @@ class SessionTests(TempTest):
         write(self.root / '.fno-xpp.json', '{"denyMicrosoftMaintainance": true}')
         self.assertIn("unknown setting 'denyMicrosoftMaintainance'", self.run_script('session-start.py').stdout)
 
+    def test_a_settings_file_that_cannot_be_read_is_not_called_unanswered(self):
+        # The answers may well be in it: the problem line says what to fix.
+        self.fixture()
+        write(self.root / '.fno-xpp.json', '{"denyMicrosoftMaintenance": true,}')
+        out = self.run_script('session-start.py').stdout
+        self.assertIn("can't be read", out)
+        self.assertNotIn('Not answered', out)
+
     def test_packages_local_directory(self):
         for i in range(13):
             package(self.root / f'Contoso{i}')

@@ -32,7 +32,8 @@ no comments, no trailing commas.
     FNO_XPP_CONTRACT          path to the contract file (relative paths resolve against CLAUDE_PROJECT_DIR)
 
 Without any setting, nothing is denied and no contract is checked. A setting this file doesn't know
-is reported, with the name it looks like: misspelled, it would read as "off".
+is reported, with the name it looks like: misspelled, it would read as "off". A key that starts with
+$ or _ is a note ("$schema", "_comment") and is skipped.
 
 Contract file, JSON form:
 
@@ -84,6 +85,7 @@ class Config:
     deny_origin: str = ""                   # which settings the denied names come from
     maintenance_decided: bool = False       # the project (or the environment) said yes or no
     contract_decided: bool = False          # the project (or the environment) named one, or said there is none
+    unreadable: bool = False                # there is a settings file, but what it says is unknown
     errors: list[str] = field(default_factory=list)
 
 
@@ -187,8 +189,9 @@ def load(file_path: Path, project_dir: Path | None = None) -> Config:
             cfg.errors.append(f"{source} can't be read, so its settings are ignored (plain JSON only: "
                               f"no comments, no trailing commas): {exc}")
             data = {}
+            cfg.unreadable = True
         for key in data:
-            if key not in SETTINGS:
+            if key not in SETTINGS and not key.startswith(("$", "_")):
                 cfg.errors.append(_unknown_setting(source, key))
         if "denyPrefixes" in data:
             prefixes = _prefix_list(data["denyPrefixes"])
@@ -210,8 +213,8 @@ def load(file_path: Path, project_dir: Path | None = None) -> Config:
         if isinstance(paths, list) and all(isinstance(c, str) for c in paths):
             cfg.contract_paths = [source.parent / c.strip() for c in paths if c.strip()]
             cfg.contract_decided = True
-        elif contract is not None:
-            cfg.errors.append(f"{source}: contract must be a path or a list of paths")
+        elif "contract" in data:
+            cfg.errors.append(f"{source}: contract must be a path or a list of paths ([] when there is none)")
         prefix = data.get("contractPrefix", "")
         if isinstance(prefix, str) and re.fullmatch(r"(?:[A-Za-z][A-Za-z0-9]*)?", prefix.strip()):
             cfg.contract_prefix = prefix.strip()

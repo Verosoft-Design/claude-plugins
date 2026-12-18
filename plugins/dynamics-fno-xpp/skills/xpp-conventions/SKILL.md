@@ -48,7 +48,7 @@ Repository settings live in `.fno-xpp.json` (the nearest one walking up from the
 | `contract` | a path or a list of paths, relative to the file: a JSON contract like `${CLAUDE_PLUGIN_ROOT}/reference/api-contract.example.json`, or a saved OData `$metadata` | public entity names (XPP020) and OData actions (XPP021) must match it; several files are read as one contract, and may not give one entity different set names. `[]` records that there is none |
 | `contractPrefix` | such as `"cto"` | the model publishes the contract's `widget` as `ctoWidget` and `widgets` as `ctoWidgets`; action names stay as they are. Every contract file holds the names **without** it, also the file with what only F&O has (`reference/api-contract.fno-only.example.json`). Without `contract` it does nothing, and the lint says so |
 
-`FNO_XPP_DENY_MICROSOFT_MAINTENANCE`, `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file. The file is plain JSON: no comments.
+`FNO_XPP_DENY_MICROSOFT_MAINTENANCE`, `FNO_XPP_DENY_PREFIXES` and `FNO_XPP_CONTRACT` override the file. The file is plain JSON, without comments; a key that starts with `_` or `$` (`"_comment"`, `"$schema"`) is skipped.
 
 | Code | Severity | Means |
 | --- | --- | --- |
