@@ -1,6 +1,6 @@
 ---
 name: xpp-purchasing-inventory
-description: Purchasing and inventory on standard Dynamics 365 F&O from X++ - create purchase orders and lines, confirm, post and correct product receipts, change management, requisitions and their release, planned orders and firming, project purchase orders, batches and serials, movement and transfer journals, item cost and price units. Use when code or an API orders, receives, requests or moves items, when linking your own document to purchase order lines, or on "Changes to the document are only allowed in state Draft", "Inventory transactions are not supported for this posting", "You cannot specify a project after the record has been saved", "Preparer on the purchase requisition must be current worker", an update conflict on PurchLine, or a cost that is off by the price unit.
+description: Purchasing and inventory on standard Dynamics 365 F&O from X++ - create purchase orders and lines, confirm, post and correct product receipts, change management, requisitions and their release, planned orders and firming, project purchase orders, batches and serials, a vendor invoice at another price than the receipt, choosing between movement, adjustment and transfer journals (xpp-journal-posting posts them), item cost and price units. Use when code or an API orders, receives, requests or moves items, when linking your own document to purchase order lines, or on "Changes to the document are only allowed in state Draft", "Inventory transactions are not supported for this posting", "You cannot specify a project after the record has been saved", "Preparer on the purchase requisition must be current worker", an update conflict on PurchLine, or a cost that is off by the price unit.
 argument-hint: "[purchasing or inventory task]"
 ---
 
@@ -8,7 +8,7 @@ argument-hint: "[purchasing or inventory task]"
 
 Use F&O's own documents and add only what it lacks: your link to them, and your answer to your client. Each standard step you skip (confirmation, the receipt, matching) is one that a buyer or an accountant will miss.
 
-Facts from Learn carry a link in brackets. The rest is marked once here: **read in the standard code on 10.0.46 and observed on a 10.0.49 UDE, 2026-12-16 and 2026-12-17**, unless the line says otherwise. Samples are minimal and use your own labels and tables (`My…`).
+Facts from Learn carry a link in brackets. The rest is **observed on a 10.0.49 UDE, 2026-12-16 and 2026-12-17**, unless the line says otherwise. A line marked *(read)* comes from the standard code on 10.0.46 and wasn't tested on its own: prove it before you build on it. The samples are written for this skill, use your own labels and tables (`My…`), and weren't compiled as they stand.
 
 | Task | Section |
 |---|---|
@@ -27,33 +27,39 @@ Approvals from code are in `xpp-workflow`. Posting through journals is in `xpp-j
 ## 1. Orders and lines
 
 ```xpp
-VendTable vendTable = VendTable::find(vendAccount);
-PurchTable purchTable;
-PurchLine purchLine;
-
-ttsbegin;
-purchTable.initValue(PurchaseType::Purch);
-purchTable.PurchId = NumberSeq::newGetNum(PurchParameters::numRefPurchId()).num();
-purchTable.OrderAccount = vendTable.AccountNum;
-purchTable.initFromVendTable(vendTable);
-if (!purchTable.validateWrite())
+/// Makes an order with one item line, and returns its number.
+private static PurchId orderItem(VendAccount _vendor, ItemId _item, PurchQty _quantity)
 {
-    throw error("@MyLabels:OrderRefused");
-}
-purchTable.insert();
+    PurchTable order;
+    PurchLine line;
 
-purchLine.initValue(PurchaseType::Purch);
-purchLine.PurchId = purchTable.PurchId;
-purchLine.ItemId = itemId;
-purchLine.PurchQty = qty;                  // in the purchase unit
-purchLine.createLine(true, true, true, true, true, true);
-ttscommit;
+    ttsbegin;
+    order.initValue(PurchaseType::Purch);
+    order.OrderAccount = _vendor;
+    order.initFromVendTable(VendTable::find(_vendor));
+    order.PurchId = NumberSeq::newGetNum(PurchParameters::numRefPurchId()).num();
+    if (!order.validateWrite())
+    {
+        throw error("@MyLabels:OrderRefused");
+    }
+    order.insert();
+
+    line.initValue(PurchaseType::Purch);
+    line.PurchId = order.PurchId;
+    line.ItemId = _item;
+    line.PurchQty = _quantity;                                  // in the purchase unit
+    line.createLine(true, true, true, true, true, true);
+    // your own link to line.RecId goes here
+    ttscommit;
+
+    return order.PurchId;
+}
 ```
 
 - `createLine` fills the line as the form does: unit, price from the trade agreements, tax groups, dimensions, delivery date. Set only what the caller really sent, or you replace the agreed price.
 - A line without an item takes a `ProcurementCategory` and a `Name`. It creates no inventory transactions, and it's received as an expense. [Receipt]
 - **Keep your fields in your own table**, keyed by the line's `RecId`, not in extensions you must fill on every path. For receipts, invoices and inventory transactions, follow the line's `InventTransId`: they all carry it.
-- Write your link in a handler of `PurchLine`'s insert. Lines also come from requisitions, firming and the form.
+- **When you create the line yourself, write your link right after `createLine`**, in the same transaction: an insert handler can't know which document the line is for. Lines also come from requisitions, firming and the form; for those, use a handler of `PurchLine`'s insert that reads where the line came from (section 5).
 
 ## 2. Status, change management and edits
 
@@ -63,19 +69,40 @@ ttscommit;
 | on | Draft [Approval] | Request change puts it back to Draft, then it may need approval again [Approval] |
 
 - "A PO creates inventory transactions only when it reaches the Approved status." [Approval] Never write `DocumentState` yourself.
-- Confirm with `PurchFormLetter::construct(DocumentStatus::PurchaseOrder).update(purchTable, '', today)`. **Only a confirmed order can be received.** An approved one that isn't confirmed must be confirmed first; a Draft, In review or Rejected one is refused.
+- Confirm with `PurchFormLetter::construct(DocumentStatus::PurchaseOrder).update(purchTable, '', orderDate)`, where the date of today is `DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone())`. **Only a confirmed order can be received.** An approved one that isn't confirmed must be confirmed first; a Draft, In review or Rejected one is refused.
 - Request change from code: select the order `forupdate` inside the transaction, then `VersioningPurchaseOrder::newPurchaseOrder(purchTable).createChangeRequest()`. A buffer read before `ttsbegin` fails with "Cannot edit a record in Purchase orders", and a test that runs in a rollback transaction doesn't show it.
-- On an approved or confirmed order under change management, `PurchLine.update` refuses every change: "Changes to the document are only allowed in state Draft". The quantity to receive now isn't a change to the order, and F&O's own context class saves it:
+- On an approved or confirmed order under change management, `PurchLine.update` refuses every change: "Changes to the document are only allowed in state Draft". The quantity to receive now isn't a change to the order, and F&O's own context class saves it. It skips the line's business logic, so use it for that quantity and nothing else, and run the line's checks yourself:
 
 ```xpp
-using (PurchLineSkipBusinessLogicContext context = PurchLineSkipBusinessLogicContext::construct())
+/// Sets what the next receipt takes of one line. Call it inside a transaction.
+private static void setReceiveNow(RefRecId _lineId, PurchQty _quantity)
 {
-    context.parmSkipUpdate(true);
-    purchLine.update();                    // PurchReceivedNow only; run the line's own checks first
+    PurchLine line = PurchLine::findRecId(_lineId, true);
+    PurchTable order = line.purchTable();
+
+    line.PurchReceivedNow = _quantity;                                  // in the purchase unit
+    line.modifiedField(fieldNum(PurchLine, PurchReceivedNow));          // sets InventReceivedNow, the same in the inventory unit
+
+    if (!order.ChangeRequestRequired
+        || order.DocumentState == VersioningDocumentState::Draft
+        || order.DocumentState == VersioningDocumentState::Rejected)
+    {
+        line.update();                                                  // not locked: the normal update
+        return;
+    }
+    if (!(line.checkPurchReceivedNow() && line.checkInventReceivedNow()))
+    {
+        throw error("@MyLabels:ReceiveNowRefused");
+    }
+    using (PurchLineSkipBusinessLogicContext quantityOnly = PurchLineSkipBusinessLogicContext::construct())
+    {
+        quantityOnly.parmSkipUpdate(true);
+        line.update();
+    }
 }
 ```
 
-  Use it for that field and nothing else: it skips the line's business logic.
+  Without `modifiedField` the line keeps its old quantity in the inventory unit, and the receipt and the batches read that one. (The effect of leaving it out is read from the code, not observed.)
 - **Read each line again just before you update it.** F&O archives a confirmed order's version at the first change and writes the order's other lines set-based, so a cursor's copy of the next line is stale (`UpdateConflict`). Collect the `RecId`s, then loop over them with `PurchLine::findRecId(recId, true)`.
 - Read your own side record again too, after any standard call that updates the order.
 - "After you confirm an order, you can no longer delete it." Cancel what remains, then finalize. [Approval] Under change management the cancellation goes through the workflow too. [Approval] Recall an order in approval before you delete it (`xpp-workflow`).
@@ -83,64 +110,111 @@ using (PurchLineSkipBusinessLogicContext context = PurchLineSkipBusinessLogicCon
 ## 3. Product receipts
 
 ```xpp
-PurchFormLetter letter = PurchFormLetter::construct(DocumentStatus::PackingSlip);
-Common journal;
-
-letter.update(purchTable, packingSlipId, receiptDate, PurchUpdate::ReceiveNow);
-journal = letter.parmJournalRecord();
-if (journal.TableId != tableNum(VendPackingSlipJour) || !journal.RecId)
+/// Receives what each line has in "Receive now", and returns the receipt that posted.
+private static VendPackingSlipJour receiveOrder(PurchId _orderId, PackingSlipId _slipNumber, TransDate _receivedOn)
 {
-    throw error(strFmt("@MyLabels:ReceiptNotPosted", purchTable.PurchId));
+    VendPackingSlipJour receipt;
+    PurchFormLetter posting = PurchFormLetter::construct(DocumentStatus::PackingSlip);
+
+    posting.update(PurchTable::find(_orderId), _slipNumber, _receivedOn, PurchUpdate::ReceiveNow);
+
+    // The call returns without an error when it posted nothing: ask for the document it made.
+    if (posting.parmJournalRecord().TableId == tableNum(VendPackingSlipJour))
+    {
+        receipt = posting.parmJournalRecord();
+    }
+    if (!receipt)
+    {
+        throw error(strFmt("@MyLabels:NothingReceived", _orderId));
+    }
+    return receipt;
 }
 ```
 
 - **Check that it posted.** The call can return without a receipt, for example when no line has a quantity to receive.
-- The product receipt number is required; it's "typically a reference to the packing slip". [Receipt] Take the client's number, else your number sequence. Refuse a number the same order already used, so a retried request doesn't receive twice.
-- `PurchUpdate::ReceiveNow` reads `PurchReceivedNow` on **every** line. Set 0 on the lines that the caller left out, or you receive them.
+- The product receipt number is required; it's "typically a reference to the packing slip". [Receipt] Take the client's number, else your number sequence.
+- **Answer a retry, don't refuse it.** The same number with the same lines and quantities returns the receipt that posted, as a success. The same number with other content is refused. An error for a receipt that did post makes someone receive the goods again under a new number. Two calls at the same moment both find nothing, so keep the number with the order in a table of yours with a **unique index**, written in the transaction that posts.
+- `PurchUpdate::ReceiveNow` reads the quantity to receive on **every** line. For each line that the caller left out, set 0 the same way (`setReceiveNow(lineId, 0)`, section 2), or you receive it too.
 - Post the receipt only. The invoice is a separate document with its own matching. [Matching]
 - A short delivery leaves a remainder that still expects goods. Clear it with the line's Deliver remainder when nothing more will come. [Approval]
 
 **Batches, serial numbers and locations** are registered on the line's inventory transaction before the receipt, one registration for each combination:
 
 ```xpp
-InventTransOrigin origin = InventTransOrigin::findByInventTransId(purchLine.InventTransId);
-InventTrans inventTrans;
-InventDim inventDim;
-TmpInventTransWMS tmp;
-InventTransWMS_Register register;
-
-select firstonly inventTrans
-    where inventTrans.InventTransOrigin == origin.RecId
-        && inventTrans.StatusReceipt == StatusReceipt::Ordered;
-
-inventDim = inventTrans.inventDim();
-inventDim.inventBatchId = batchId;         // the batch must exist for the item
-inventDim = InventDim::findOrCreate(inventDim);
-
-register = InventTransWMS_Register::newStandard(tmp);
-tmp.initFromInventTrans(inventTrans);
-tmp.initFromInventTransOrigin(origin);     // without it: "Cannot edit a record in Batches"
-tmp.InventQty = registerQty;               // in the inventory unit
-tmp.InventDimId = inventDim.inventDimId;
-tmp.insert();
-register.writeTmpInventTransWMS(tmp, inventTrans, inventTrans.inventDim());
-if (!register.updateInvent(purchLine))
+/// Registers one batch on an order line. The batch must exist for the item; the quantity is in the inventory unit.
+private static void registerBatch(PurchLine _line, InventBatchId _batch, InventQty _quantity)
 {
-    throw error("@MyLabels:NotRegistered");
+    TmpInventTransWMS request;
+    InventTransWMS_Register registration = InventTransWMS_Register::newStandard(request);
+    InventTransOrigin lineOrigin = InventTransOrigin::findByInventTransId(_line.InventTransId);
+    InventTrans onOrder;
+    InventDim target;
+
+    // After a partial receipt or a registration the line has several of these: take the largest.
+    select firstonly onOrder
+        order by Qty desc
+        where onOrder.StatusIssue == StatusIssue::None
+            && onOrder.StatusReceipt == StatusReceipt::Ordered
+            && onOrder.InventTransOrigin == lineOrigin.RecId;
+    if (onOrder.Qty < _quantity)
+    {
+        throw error("@MyLabels:MoreThanOnOrder");
+    }
+
+    target = onOrder.inventDim();               // site and warehouse stay, the batch is new
+    target.inventBatchId = _batch;
+
+    request.initFromInventTrans(onOrder);
+    request.initFromInventTransOrigin(lineOrigin);     // without it: "Cannot edit a record in Batches"
+    request.InventDimId = InventDim::findOrCreate(target).inventDimId;
+    request.InventQty = _quantity;
+    request.insert();
+
+    registration.writeTmpInventTransWMS(request, onOrder, onOrder.inventDim());
+    if (!registration.updateInvent(_line))
+    {
+        throw error("@MyLabels:BatchNotRegistered");
+    }
 }
 ```
 
-Read the ordered transaction again for each row, because a registration splits it. Refuse rows that don't add up to the quantity to receive, in the inventory unit.
+Read the ordered transaction again for each row, as the sample does: a registration splits it. Before the first row, check that the rows add up to the line's `InventReceivedNow`, and refuse them if they don't.
 
-**Corrections and cancellations.** "When correcting a product receipt, you can only reduce the received quantity"; to raise it, post a new receipt. A cancellation "posts a separate reversal transaction". [Receipt] For code that reacts to a receipt:
+### Code that reacts to a receipt
 
-- A correction posts the receipt's line **again, with its new quantity**. Write only the difference from what you already hold, as a negative adjustment (quantity and cost both signed). Code that treats each posting as new counts the goods twice.
-- A cancellation is a correction to 0. Test both, and a cancellation after a correction.
-- Posting a correction from your own code wasn't run. Read how the product receipt journal's Correct and Cancel buttons call it before you write that.
+| You need | Use |
+|---|---|
+| the moment | Chain of Command on `PurchPackingSlipJournalPost.endPost`: call `next endPost()`, then stop if `this.isProforma()`. It runs inside the posting, so an error there refuses the receipt |
+| the receipt | the class's `vendPackingSlipJour`, and its lines in `VendPackingSlipTrans` (`VendPackingSlipJour == vendPackingSlipJour.RecId`) |
+| your document | the line's `InventTransId`: find the order line with it, then your link |
+| the quantity | `VendPackingSlipTrans.Qty`, in the purchase unit |
+| the cost | `VendPackingSlipTrans.ValueMST`, in the accounting currency. It's at the day's rate even when the order fixes an exchange rate *(read)* |
+| the key of what you already wrote | the receipt line's own `RecId`. Keep it on your record, with the quantity and cost you took |
+
+**The same line comes back.** "When correcting a product receipt, you can only reduce the received quantity"; to raise it, post a new receipt. [Receipt] After a correction, `endPost` runs again and the line has **the same `RecId` and its new quantity**. After a cancellation, it has 0.
+
+- Find your record by that `RecId`. The difference is the line's quantity less the quantity you hold. Write only that, as a negative adjustment (quantity and cost both signed). Code that treats each posting as new counts the goods twice.
+- Learn says that a cancellation "posts a separate reversal transaction instead of modifying the original receipt", and that it can take a new receipt number. [Receipt] That's about inventory and the ledger. Don't look for your receipt by its number, and don't expect a second line to react to: the line you already know reads 0.
+- Test a correction and a cancellation. A cancellation after a correction wasn't observed: test that too.
+
+### Correct or cancel from your own code
+
+Observed on a 10.0.49 developer environment, inside a test's rollback transaction (six tests passed). Learn describes only the buttons. [Receipt]
+
+**Correct**, in this order:
+
+1. Construct `PurchFormLetter` for `DocumentStatus::PackingSlip`.
+2. Say what it corrects: `parmCallerTable` takes the posted `VendPackingSlipJour`, and `parmVersioningUpdateType` takes `VersioningUpdateType::Correction`. Switch off rearranging with `reArrangeNow(false)`.
+3. Give it the receipt's order (`purchTable`) and the receipt's own `DeliveryDate` (`transDate`), and no dialog (`parmShowDialog(false)`).
+4. Call `chooseLines()`. It writes one `PurchParmLine` for each receipt line, under the letter's `parmId()`.
+5. In a transaction of its own, set `ReceiveNow` on those lines to the quantity that **should remain**, not the quantity to take off. Call `modifiedField` for the field, then `update()`.
+6. Call `run()`, then read the receipt line again and check its quantity.
+
+**Cancel** is shorter: run the standard action menu item `PurchFormLetter_PackingSlipCancel` through `MenuFunction`, with an `Args` whose record is the posted `VendPackingSlipJour`. Read the line again here too.
 
 ## 4. Cost at receipt and at invoice
 
-- Take the cost when the receipt posts, in the **accounting currency**, from the posted line. A price on the order isn't a posted cost.
+- Take the cost when the receipt posts, in the **accounting currency**, from the posted line (`VendPackingSlipTrans.ValueMST`, section 3). A price on the order isn't a posted cost.
 - The invoice can carry another price. Adjust what you posted by the difference, and never post a second consumption.
 - **Adjust the receipt F&O matched**, for the matched quantity: `VendInvoicePackingSlipQuantityMatch` joins the invoice line's and the receipt line's `SourceDocumentLine`. One invoice can match several receipts, and the oldest receipt isn't always the right one.
 - A stocked item you already issued takes the difference through inventory close or recalculation. [Close] Don't adjust it again yourself.
@@ -153,10 +227,18 @@ Use a requisition when someone asks and a buyer orders. With the purpose *Consum
 
 - Create it through the standard entities in X++ (`PurchaseRequisitionHeaderV2Entity`, `PurchaseRequisitionLineEntity`), so their defaults and checks apply. The preparer must be the session user's worker, or F&O refuses it: "Preparer on the purchase requisition must be current worker". Run it as that person (`xpp-workflow`, section 4), and refuse a user who isn't linked to a worker.
 - The purchasing policies check every line. F&O can refuse an item outside the catalog, or a vendor the policy doesn't allow. [Policies] Pass its message to the client.
-- Submit it through its workflow (`xpp-workflow`, section 3). When the submit is refused, delete the draft you just made. **A submitted requisition can't be deleted**; cancel its approved lines with `PurchReqCancel`. "Only purchase requisition lines that are approved can be canceled"; a line in review means recalling the whole requisition. [Requisitions]
+- Submit it through its workflow (`xpp-workflow`, section 3). When the submit is refused, delete the draft you just made.
+- **To take a requisition back, look at its status first.** A submitted one isn't deleted as it stands: recall it, wait until it reads Draft, then delete it.
+
+  | Status | To take it back |
+  |---|---|
+  | Draft | delete it |
+  | In review, Rejected | recall it (`xpp-workflow`, section 3). "When you recall a purchase requisition, you also recall all other purchase requisition lines." [Requisitions] The batch job makes it Draft; then delete it |
+  | Approved | cancel it: `PurchReqCancel::construct().doCancel(purchReqTable)`. "Only purchase requisition lines that are approved can be canceled." [Requisitions] |
+  | Closed | it became an order: "you must cancel the line on the fulfillment document that was generated for the purchase requisition line" [Requisitions] |
 - **Release** is a policy: automatic after approval, or by a buyer on *Release approved purchase requisitions*. [Requisitions] The order can land some seconds after the requisition reads Approved, so don't read it once and give up.
 - **Carry your link to the order line.** F&O sets `PurchReqId` and `PurchReqLineRefId` before it inserts the line, on both release paths. Read them in your `PurchLine` insert handler.
-- Release groups lines by vendor, buying legal entity and currency, not by project. One order can hold lines for two of your documents, so keep the link on the line, not on the header.
+- Release groups lines by vendor, buying legal entity and currency *(read)*, and not by project (observed). One order can hold lines for two of your documents, so keep the link on the line, not on the header.
 - Save the requisition number with the client's request key before you answer. A retry after a timeout must find it, not buy again.
 
 ## 6. Planned orders
@@ -164,9 +246,9 @@ Use a requisition when someone asks and a buyer orders. With the purpose *Consum
 - **Don't run planning from code.** It's a planner's scheduled run, on Planning Optimization; the built-in engine is deprecated. [Deprecated planning]
 - A planned order made by your code must be **Approved** in the plan's active version. The next run keeps approved ones and replaces the others. [Maintain planned orders]
 - Build it as the planned orders form's New does (`ReqPO`'s init methods, then `ReqPlannedOrder::construct().insertFromForm(reqPO, inventDim, '', '', false)`). It keeps only the item's **coverage dimensions**. For an item planned by site, the warehouse comes from the item's default purchase settings when it's firmed, so check that these name one.
-- Firm with `ReqTransPoMarkFirm::newMap(marked)` and `run()`, where the map holds `ReqTrans` records by `RecId`. Whether one order is made per vendor is the firming parameter *Group by vendor*. [Firming]
-- "Firmed planned purchase orders are automatically set to a status of Approved, regardless of the change management settings." [Approval] The buyer who firms is the approval. If that isn't enough for the customer, use requisitions.
-- Planning writes `ReqPO` set-based: your insert and delete handlers don't run. Rebuild your copy in a batch job after a plan version becomes active.
+- Firm with `ReqTransPoMarkFirm::newMap(marked)` and `run()`, where the map holds `ReqTrans` records by `RecId`. Whether one order is made per vendor is the firming parameter *Group by vendor*. [Firming] Don't group in code, by firming a second planned order into an order you already have: under change management F&O approved the first one, and refuses the second with "cannot be updated because change management is enabled".
+- "Firmed planned purchase orders are automatically set to a status of Approved, regardless of the change management settings." [Approval] The buyer who firms is the approval. If that isn't enough for the customer, use requisitions. Subcontract purchase orders are the exception: with change management on, "derived orders (that is, subcontract purchase orders) that the system firms have a status of In-review". [Firming]
+- Planning writes `ReqPO` set-based: your insert and delete handlers don't run *(read)*. Rebuild your copy in a batch job after a plan version becomes active.
 - The first firming after a deploy took about 110 seconds. Warm it before a client with a shorter timeout calls it (`fno-ude`, section 5).
 
 ## 7. Purchases for a project

@@ -57,19 +57,38 @@ Learn's sample leaves the `catch` empty (and the compiler warns about it); repor
 
 ## 3. Acting from code
 
-Let the workflow framework move the document. Don't write the status yourself: on a purchase order under change management, the approval is what creates the inventory transactions, and an order whose status was set to Approved by hand was refused at receipt with "Inventory transactions are not supported for this posting". (Read in the code on 10.0.46; observed on a 10.0.49 UDE, 2026-12-16, with every call in this section.)
+Let the workflow framework move the document. Don't write the status yourself: on a purchase order under change management, the approval is what creates the inventory transactions, and an order whose status was set to Approved by hand was refused at receipt with "Inventory transactions are not supported for this posting". (Read in the code on 10.0.46; observed on a 10.0.49 UDE, 2026-12-16. The samples below are written for this skill from those calls and weren't compiled as they stand.)
+
+**Who runs it, where, and what the document says when the call returns:**
+
+| Operation | Document | Runs as (section 4) | Transaction | Right after the call |
+|---|---|---|---|---|
+| Submit | purchase order | the person who asks for the approval | none open | In review. The work item comes about a minute later |
+| Submit | requisition | its preparer, who must be a worker | none open | submitted; read the status again, the batch job moves it on |
+| Approve, reject, request a change | both | the user the work item is for | none open | unchanged until the batch job has run the step's event handlers |
+| Delegate | both | the user the work item is for | none open | the work item is the delegate's, and still waits |
+| Recall | purchase order | the person who takes it back | none open: it commits between its two steps | Draft |
+| Recall | requisition | the person who takes it back | none open | unchanged until the batch job has made it Draft |
+
+- **Never submit as the integration user.** "The originator starts a workflow instance by submitting a document", and a request for change "sends the document back to the originator". [Actions] Submitted by an integration user, every rejection and request for change goes to an account that nobody reads. The same goes for the other rows: each runs as the person, through `runAs`.
+- **Start at transaction level 0, and refuse otherwise:** `if (appl.ttsLevel() != 0) { throw error("@MyLabels:NotInATransaction"); }`. The other session and the batch job see only what is committed, and a `ttscommit` inside an open transaction commits nothing. Call these from a custom service operation, which starts at level 0 (`xpp-custom-services`, section 4). An entity's OData delete already runs in a transaction (read in a product's code on 10.0.49, not measured), so don't hang a recall on it.
 
 ### Submit
 
-Check first that the submit can work, and refuse with your own message if not:
+Check first that the submit can work, and refuse with your own message if not. This is the body of the static method that `runAs` calls:
 
 ```xpp
+PurchTable purchTable = PurchTable::find(purchId);      // read in this session, by its number
 WorkflowVersionTable configuration = Workflow::findWorkflowConfigToActivateForType(
     workFlowTypeStr(PurchTableTemplate), purchTable.RecId, tableNum(PurchTable));
 
 if (!purchTable.ChangeRequestRequired || !configuration.RecId)
 {
     throw error("@MyLabels:OrderNeedsNoApproval");
+}
+if (purchTable.DocumentState != VersioningDocumentState::Draft)
+{
+    throw error("@MyLabels:OrderNotDraft");             // a Rejected one: recall it first
 }
 PurchTotals::newPurchTable(purchTable).calc();
 purchTable.submitToWorkflow(workFlowTypeStr(PurchTableTemplate), comment, false);
@@ -78,7 +97,7 @@ purchTable.submitToWorkflow(workFlowTypeStr(PurchTableTemplate), comment, false)
 - `PurchTotals` first, as the form does, so conditions on the order's amount read the current total.
 - Only a Draft or Rejected order can be submitted. A Rejected one still has a workflow instance waiting for its resubmit: recall that one first, then submit.
 - The order is In review at once. **The work item isn't there yet**: the batch job makes it, about a minute later. An API answers "submitted" and lets the client read the work item later; it doesn't wait.
-- A requisition goes through its own class: `PurchReqWorkflow::construct()`, `init(purchReqTable, menuItemActionStr(PurchReqSubmitToWorkflow), configuration, noWorkItem)` with an empty `WorkflowWorkItemTable`, `parmWorkflowComment(comment)`, `submit()`. The type is `PurchReqReview`. The preparer submits: "Preparer on the purchase requisition must be current worker" is the refusal for anyone else, so create and submit it as that person (section 4).
+- A requisition goes through its own class: `PurchReqWorkflow::construct()`, `init(purchReqTable, menuItemActionStr(PurchReqSubmitToWorkflow), configuration, noWorkItem)` with an empty `WorkflowWorkItemTable`, `parmWorkflowComment(comment)`, `submit()`. The type is `PurchReqReview`. The preparer submits: "Preparer on the purchase requisition must be current worker" is the refusal for anyone else, so create and submit it as that person.
 
 ### Find the work item
 
@@ -98,29 +117,37 @@ A delegated work item still waits, with status Delegated. One document can have 
 
 ### Approve, reject, request a change
 
-An approval step has named outcomes. Find the one with the right type, then take it:
+A step offers outcomes by name, and an administrator's step needn't offer them all. Ask for the type you want:
 
 ```xpp
-private static void takeOutcome(WorkflowWorkItemTable _workItem, WorkflowElementOutcomeType _type, str _comment)
+/// Runs in the approver's own session (section 4).
+private static void decide(WorkflowWorkItemInstanceId _itemId, WorkflowElementOutcomeType _decision, WorkflowComment _note)
 {
-    WorkflowElementTable element = _workItem.workflowElementTable();
-    SysDictWorkflowElement dictElement = new SysDictWorkflowElement(element.ElementType, element.ElementName);
-    ListEnumerator outcomes = dictElement.getOutcomes().getEnumerator();
-    UserId toUser;
+    WorkflowWorkItemTable item = WorkflowWorkItemTable::find(_itemId);
+    SysWorkflowTable instance = SysWorkflowTable::find(item.CorrelationId);
+    WorkflowElementTable step = item.workflowElementTable();
+    SysDictWorkflowElement stepInfo = new SysDictWorkflowElement(step.ElementType, step.ElementName);
+    ListEnumerator offered = stepInfo.getOutcomes().getEnumerator();
+    WorkflowOutcomeName chosen;
+    UserId nextUser;
 
-    if (_type != WorkflowElementOutcomeType::Complete)
+    while (!chosen && offered.moveNext())
     {
-        toUser = SysWorkflowTable::find(_workItem.CorrelationId).Originator;
+        chosen = stepInfo.outcomeType(offered.current()) == _decision ? offered.current() : '';
     }
-    while (outcomes.moveNext())
+    if (!chosen)
     {
-        if (dictElement.outcomeType(outcomes.current()) == _type)
+        throw error("@MyLabels:DecisionNotOffered");
+    }
+    if (_decision != WorkflowElementOutcomeType::Complete)
+    {
+        nextUser = instance.Originator;
+        if (!nextUser)
         {
-            WorkflowWorkItem::takeAction(_workItem.Id, outcomes.current(), _comment, toUser);
-            return;
+            throw error("@MyLabels:NobodyToSendItBackTo");     // the instance is gone, or names nobody
         }
     }
-    throw error("@MyLabels:OutcomeNotOffered");
+    WorkflowWorkItem::takeAction(item.Id, chosen, _note, nextUser);
 }
 ```
 
@@ -145,26 +172,48 @@ The delegate then "acts on behalf of" the approver. [Actions] F&O refuses a dele
 
 ### Recall
 
-Two steps, in this order. `Workflow::cancelWorkflow` alone ended the instance and left the order In review:
+**A purchase order** takes two steps. `Workflow::cancelWorkflow` alone ended the instance and left the order In review:
 
 ```xpp
-WorkflowTrackingStatusTable running;
-Args args = new Args();
-
-select firstonly running
-    where running.ContextTableId == tableNum(PurchTable)
-        && running.ContextRecId == purchTable.RecId
-        && running.TrackingStatus == WorkflowTrackingStatus::Pending;
-
-if (running.RecId)
+/// Runs in the session of the person who takes it back (section 4).
+private static void recallOrder(PurchId _purchId, WorkflowComment _reason)
 {
-    ttsbegin;
-    Workflow::cancelWorkflow(running.CorrelationId, comment);
-    ttscommit;
-    args.record(PurchTable::find(purchTable.PurchId));
-    PurchTableCancelManager::construct().updateDocument(args);   // back to Draft at once
+    PurchTable order = PurchTable::find(_purchId);
+    WorkflowTrackingStatusTable instance;
+    Args formArgs;
+
+    if (appl.ttsLevel() != 0)
+    {
+        throw error("@MyLabels:NotInATransaction");
+    }
+
+    // 1. End the instance that still waits, if there is one.
+    select firstonly CorrelationId from instance
+        where instance.TrackingStatus == WorkflowTrackingStatus::Pending
+            && instance.ContextRecId == order.RecId
+            && instance.ContextTableId == order.TableId;
+    if (instance.CorrelationId)
+    {
+        ttsbegin;
+        Workflow::cancelWorkflow(instance.CorrelationId, _reason);
+        ttscommit;
+    }
+
+    // 2. Put the order back to Draft. Not inside step 1: a retry finds nothing waiting, and the order still In review.
+    order = PurchTable::find(_purchId);
+    if (order.DocumentState == VersioningDocumentState::InReview
+        || order.DocumentState == VersioningDocumentState::Rejected)
+    {
+        formArgs = new Args();
+        formArgs.record(order);
+        PurchTableCancelManager::construct().updateDocument(formArgs);
+    }
 }
 ```
+
+The two steps were observed in one go. A retry that finds only step 2 left to do is read from the code, not observed: test it.
+
+**A requisition** takes the first step only, with `tableNum(PurchReqTable)`. There is no second call: the batch job makes it Draft. Wait for that with a limit (section 7), then edit, resubmit or delete it. (Observed on a 10.0.49 UDE, 2026-12-16 and 2026-12-17.) The batch job may still be writing it, so read it again and retry on an update conflict. What a cancel means in each status is in `xpp-purchasing-inventory`, section 5.
 
 Recall before you delete. F&O deletes an order in approval and leaves its work item waiting on a document that's gone.
 
@@ -203,12 +252,12 @@ private static container runAsUser(UserId _user, container _args)
 - **Pass at least one argument.** With `conNull()` the call failed with "object does not have method". (Observed on a 10.0.49 UDE, 2026-12-16.)
 - Pass the company (`curExt()`), and IDs rather than buffers: the other session reads its own copy.
 - The method must be compiled to CIL, and the debugger may skip breakpoints inside it. [runAs]
-- Commit what the other session must read before the call. Every run that proved this used committed data; a call from inside an open transaction wasn't tried.
+- Commit what the other session must read before the call, and start at level 0 (section 3). Every run that proved this used committed data; `runAs` from inside an open transaction wasn't tried.
 
 Learn says `runAs` "presents a security threat" and that each use "should be threat-modeled". [runAs] An API that takes the acting user as a parameter lets its caller approve as anyone. Keep all of these:
 
 1. Only one client (its own role and privilege) can call the action.
-2. Find the user by sign-in e-mail or user ID in F&O, and refuse an unknown or disabled one. Never fall back to the caller for an approval.
+2. Find the user by user ID (`UserInfo.id`) or sign-in e-mail (`UserInfo.networkAlias`), and refuse an unknown or disabled one (`UserInfo.enable`). Don't match the contact e-mail in the user's options (`SysUserInfo.Email`): it isn't what the person signs in with. Never fall back to the caller for an approval.
 3. Act only as users who are set up for it, in a table an administrator keeps. Refuse a user who holds System administrator.
 4. Name the one static method in code. Never take a class or method name from the request.
 5. Check that the work item is that user's before the call, and let F&O check it again.
@@ -233,8 +282,8 @@ BC approval workflows become F&O workflow types. Map: BC document status (Open, 
   - Check first that a batch task of `SysWorkflowMessageQueueManager` is Waiting, Ready, Executing or Scheduled, and say so if not. Don't run the queue manager in the test's own session.
   - Wait with a limit: a pause of 5 seconds, 180 seconds at most for each step. Put the workflow's tracking rows in the failure message.
   - Test users need a domain, an account type, a language and a SID, or `runAs` opens no session for them.
-  - In `tearDown`, recall the workflow, then delete the document.
-- "Cannot create a record in Alerts - event inbox data (EventInboxData)" came from demo data: rows already stood at numbers the sequence was about to hand out. It isn't your code.
+  - In `tearDown`, recall the workflow, then delete the document (a requisition once it reads Draft).
+- "Cannot create a record in Alerts - event inbox data (EventInboxData)" came from demo data: rows already stood at numbers the sequence was about to hand out. It isn't your code. (Observed on a 10.0.49 UDE, 2026-12-16.)
 - In the UI loop: configure a one-step approval, submit, approve as a second user, check the status and the workflow history. The UI loop is verified on a 10.0.46 dev VM (`xpp-ui-test`); this workflow check hasn't been run.
 
 ## Common mistakes
@@ -243,7 +292,9 @@ BC approval workflows become F&O workflow types. Map: BC document status (Open, 
 |---|---|
 | Set the document's status to Approved | the status reads right, and the receipt is refused |
 | Wait for the work item in the request | a minute or more; the gateway or the client gives up first |
-| `cancelWorkflow` without the document's own cancel step | the order stays In review |
+| `cancelWorkflow` without the order's own cancel step | the order stays In review |
+| Submit as the integration user | every rejection goes back to an account that nobody reads |
+| Any of these inside an open transaction | the other session doesn't see your data, and the recall's first step isn't committed |
 | Approve as the integration user | F&O refuses, or the history names the wrong person |
 | `runAs` without a catch inside | the client gets an empty error |
 | Submit a Rejected order again without a recall | the first instance still waits for its resubmit |
