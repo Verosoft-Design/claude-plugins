@@ -82,6 +82,10 @@ A clean BP check is not a build: xppbp reads the last *compiled* metadata and do
 - **OData's first call after a recycle rebuilds `$metadata`** (about 2 minutes; 51.7 MB and 4,464 entity sets on 10.0.46). Warm it once before timing anything, and never fetch it per request.
 - **A dev VM hides round trips.** Its SQL Server is on the same machine; a UDE's, a sandbox's and production's is Azure SQL. A call that sends a statement a row passed its time on the VM and ran 7 to 11 times slower on a UDE. Count statements and check on a UDE before calling a large read or write fast (`xpp-performance`).
 - **On a UDE, a call that runs past 960 s answers 504** and goes on running (`fno-ude` section 5): split long test runs (`xpp-run-tests`).
+- **The first heavy call after a deploy, a sync or a restart can end in a 504** while the server still works on it. Warm up first (one read, then one posting), and rerun a timed-out call **once**, after the first one has ended. It's a real failure only when the warm rerun fails too (`fno-ude` section 5).
+- **An HTTP 500 that names an ambiguous type** is ASP.NET's temporary folder, not your code (`xpp-build` section 3).
+- **A changed computed column that still gives its old answer**, or a blank one, is an entity view the sync didn't rebuild (`xpp-db-sync`, Traps).
+- **A dev VM can fail in standard code.** One 10.0.46 VM refused every call that calculates tax: "The requested Performance Counter is not a custom counter, it has to be initialized as ReadOnly." Posting an invoice, firming an order and some journals went through it. The same tests passed on a UDE: run them there before you change your code.
 - **The first build of the day is slow** (xppc 102 s against 8–9 s warm). Don't read it as a regression.
 - **An expired SSL certificate on a dev VM** breaks every HTTPS loop. Skip certificate checks (`curl -k`, Playwright's `ignoreHTTPSErrors`) only while it's expired, and only against that VM.
 - **Company and data:** demo companies (`usmf`…) hold different data. Tests create their own data (Acceptance Test Library or their own setup); don't rely on demo records.

@@ -36,6 +36,10 @@ Per class: passed and failed counts; per failing method: its name and message. Q
 
 - **No rows** for a class (`"tests": []`) means nothing ran: report it as **not run**, never as passed. Look for a class-level error, a class without test methods, or one that isn't built.
 
+- **A 502 or 504 is not a result.** Report those classes as not run, warm the environment and run them once more (`fno-ude` section 5). Say in the report which ones needed the rerun.
+- **One failure can cause the next ones.** A test that fails inside an open transaction can keep its rows locked; the next test's `setUp`, which deletes the same rows, then waits until the gateway gives up (observed on a 10.0.49 UDE, 2026-12-17). Read the **first** failure, fix it, and rerun before you read the others.
+- **Read the whole stack trace** before you name a cause: a message cut short by the runner points at the test, not at the statement that failed.
+
 - **Red** must fail on your assertion: not on a missing class (not built or AOS not recycled), missing data, or an error the runner raised ("is not a … SysTest class").
 - **Green:** the same methods pass, and the class's other methods still pass.
 - **Before done:** run every test class the module has, not just the new one, and compare with the result before your change.
