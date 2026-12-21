@@ -121,6 +121,8 @@ python3 "<skill folder>/scripts/check_customer_names.py" --base origin/main <PR 
 - **Exit 1:** remove every name it lists (use "Customer A", "Customer B") and run it again.
 - **Exit 2 with `no customer-name list` on stderr:** there's no names list on this machine. Write "Customer-name check not run: no names list on this machine." in the PR description and carry on. Any other error (a missing file, a missing `origin/main`) isn't this case: fix the command and run it again.
 
+Confirm no throwaway prototype, mockup (`mockups/`) or `review-site/` HTML remains in the diff against `origin/main` (keep `.md` specs).
+
 Finish with superpowers `verification-before-completion` if it's installed. Set the status block to `Step: 6 Prove`.
 
 Next: step 7 for major work; otherwise step 8.

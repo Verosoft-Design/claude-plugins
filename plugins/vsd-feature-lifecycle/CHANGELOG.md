@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2 — 2026-12-21
+
+- **Never merge throwaway mockup or review-site HTML:** `steps/design.md` (and `templates/review-site/README.md`) keeps static HTML mockups and `review-site/` out of git (scratch or PR attachments) or removes the throwaway folder before marking a PR ready (keeping `.md` specs), and `steps/prove.md` checks the diff before marking a PR ready.
+
 ## 0.8.1 — 2026-12-17
 
 - **Mobi has a `DESIGN.md`** (`apps/mobi/DESIGN.md`, mobi #3181), so `ui-polish.md` no longer names `apps/mobi` as an app without one, and a Mobi rework is polished from it. The fallback for an app that has none is unchanged.
