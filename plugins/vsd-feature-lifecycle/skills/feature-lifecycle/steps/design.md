@@ -9,10 +9,10 @@ BC pages never get a design step, because BC dictates its own UI.
 1. **Make the mockup** in Open Design (the `open-design` MCP server) or Claude Design, whichever is reachable.
    - Open Design only connects while its app or service runs. When its MCP server doesn't answer, use the next option.
    - **Whatever tool makes it, the mockup passes the UI fit check** (`checks.md`) before the approver sees it: compare it with its neighbouring screens and the polish checklist (`ui-polish.md`), fix it to match, and write that comparison in the spec's `## Checks`.
-   - **If neither tool is reachable, make a quick mockup yourself.** Write one static HTML page per screen, in the spec folder at `mockups/<screen>.html`. Design it with the impeccable skill (`steps/build.md` installs it): it reads the app's `PRODUCT.md` and `DESIGN.md`.
+   - **If neither tool is reachable, make a quick mockup yourself.** Write one static HTML page per screen in scratch (out of git), or at `mockups/<screen>.html` during review only. Design it with the impeccable skill (`steps/build.md` installs it): it reads the app's `PRODUCT.md` and `DESIGN.md`.
      - Give it the app's own look: copy the Tailwind classes, component markup, colors and spacing of the screen it changes, or of the closest existing screen.
      - Screenshot each page at desktop and phone width with a headless browser (`agent-browser`, or Playwright).
-     - Attach the screenshots to the Linear issue and commit the HTML with the spec.
+     - Attach the screenshots to the Linear issue (or PR). Keep throwaway HTML out of git, or remove `mockups/` before marking the PR ready (keep `.md` specs).
      - It's a picture for approval, not screen code: nothing in the app's source changes.
    - **Only if you can't render a screenshot** either, ask for the mockup in the same G2 comment (or use the **"needs a mockup" hand-off**, see `gates.md`, when the spec is already approved): ask for a person to attach the mockup to the issue. The work resumes at G3 once it's there.
    - **Don't ask whether to make one.** When the change needs a mockup, make it; when it's only a tweak (above), skip it and say so. Never put "mockup or waiver?" to the approver.
@@ -20,7 +20,7 @@ BC pages never get a design step, because BC dictates its own UI.
    - **Never write screen code before G3 is approved,** by an approved mockup or by that waiver.
 2. **Record the design in the spec:** the design link, and a numbered list of design decisions (DD1, DD2…) for the assignee to accept or change. Settle what the existing screens already answer yourself (`agent call`).
 3. **Major only: publish a review site** so the team can weigh in.
-   1. Copy `templates/review-site/` into the spec folder at `review-site/`, so its source is committed with the spec.
+   1. Copy `templates/review-site/` to scratch (set `specDir` in `site.config.json`) or `review-site/` during review; keep it out of git or remove `review-site/` before marking the PR ready (keep `.md` specs).
    2. Fill in `site.config.json` and add one HTML page per screen, each with a `<details class="review">` "What to review" note.
    3. Run `node scripts/build-knowledge.mjs`. It refuses to build if a customer name or a secret is found.
    4. Deploy with `vercel deploy --prod --scope verosoft-design`. Its Q&A bot answers from the spec folder, the guide and `team-faq.md`.

@@ -1,10 +1,10 @@
 # Design review site (template)
 
-A static site for a **major** change's Mobi screens, with an "Ask about this design" bot that answers only from the spec folder and cites its sources. It lives in the spec folder at `review-site/`, so its source is committed with the spec.
+A static site for a **major** change's Mobi screens, with an "Ask about this design" bot that answers only from the spec folder and cites its sources. Keep it out of git (in scratch, with `specDir` set in `site.config.json`), or if placed at `<spec>/review-site/` during review, remove `review-site/` before marking the PR ready (keep `.md` specs).
 
 ## Use it
 
-1. Copy this folder to `docs/superpowers/specs/<date>-<topic>/review-site/`.
+1. Copy this folder to scratch (set `specDir` in `site.config.json`) or to `docs/superpowers/specs/<date>-<topic>/review-site/` during review.
 2. Fill in `site.config.json`:
    - `feature`, `issue` and `approver`;
    - `guideDirs` (for example `["../../../../wiki/mobi/<section>"]`);
