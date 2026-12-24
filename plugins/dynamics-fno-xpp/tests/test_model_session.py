@@ -118,6 +118,10 @@ class SessionTests(TempTest):
         self.assertIn('deny-list on (EntAsset)', line)
         self.assertIn('Not answered yet: denyMicrosoftMaintenance (/fno-init', line)
 
+        write(self.root / '.fno-xpp.json', '{"denyMicrosoftMaintenance": false, "contract": [], "setBasedTables": ["CTOLedger", "CTOLog"]}')
+        line = next(l for l in self.run_script('session-start.py').stdout.splitlines() if l.startswith('Lint settings'))
+        self.assertIn('no data event handlers on CTOLedger, CTOLog.', line)
+
         write(self.root / '.fno-xpp.json', '{"denyMicrosoftMaintainance": true}')
         self.assertIn("unknown setting 'denyMicrosoftMaintainance'", self.run_script('session-start.py').stdout)
 

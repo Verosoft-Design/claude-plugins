@@ -151,6 +151,9 @@ They **fall back to row by row**, silently, when the table needs per-row work: [
 | Non-SQL table | yes | yes | yes | yes | none |
 
 - A `skip*` call keeps the operation set-based by **skipping that logic**: your table's `insert()` override, its delete actions, the database log or alerts. Use it only when the skipped logic truly doesn't apply to this write; otherwise the per-row path is the correct one.
+- **A data event handler forces the fallback too, and Learn's table doesn't list it.** With a `[DataEventHandler]` for Inserted or Updated on a table, every `update_recordset` on it ran `update()` once a row, also with `skipDataMethods(true)` (observed on a 10.0.49 UDE; `skipEvents(true)` with an X++ handler wasn't tried). One handler, in any model, slows every bulk path on that table.
+  - On a table you own, put the rule in `insert()` or `update()`, which `skipDataMethods` does skip, and let a bulk path that skips them do what the rule needs itself (a change log's rows, for example, in one `insert_recordset`).
+  - List the table in `.fno-xpp.json` under `setBasedTables`, and the lint reports the next handler (XPP025). To see it at run time, count the statements (`xpp-performance` section 1).
 - When something else forces the fallback, "all the skip* settings are ignored": the overridden method runs anyway. [Data perf]
 - Measure before and after: a set-based write that falls back is as slow as the loop it replaced.
 

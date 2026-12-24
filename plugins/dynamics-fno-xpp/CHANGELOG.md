@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.8.0 — 2026-12-24
+
+What the fifth phase of a port to F&O taught: mostly what F&O skips, drops or slows down without an error. Each claim cites Microsoft Learn (pages read on 2026-12-24) or says on which version it was observed: a 10.0.46 dev VM, or 10.0.49 developer environments and a sandbox. The X++ samples are new, generic and not compiled.
+
+### Added
+
+- **Four lint checks** (26 in all):
+  - **XPP022** (error): a property that comes after one it must come before. F&O reads an element's properties in one order and skips a late one without a word. 115 element types, from about 3,000 files that Microsoft's metadata library read back whole;
+  - **XPP023** (error): a form method in an element of `<SourceCode>` that F&O doesn't read, so it never runs;
+  - **XPP024** (warning): `select pessimisticLock` on a cached table without `disableCache(true)`;
+  - **XPP025** (warning): an Inserted or Updated data event handler on a table that the project lists in the new setting **`setBasedTables`**. Off until it is listed.
+- **`scripts/xpp-model-version.py --base <ref>`**: a branch that adds or removes a public entity, field, OData action or service operation must raise the model's version.
+- **Two review articles** (47 in all; the frontmatter validator reports 0 errors): lock reads that reach the database, and data event handlers on tables written in bulk. `xpp-review` also asks about locks, failures without a text, dates, and the ways into a rule.
+- 40 tests (264). One of them holds the plugin's own XML samples to XPP022 and XPP023.
+
+### Reworked
+
+- **`xpp-business-events`**: data events were measured on a 10.0.49 developer environment with the Power Platform integration, as far as a Dataverse plug-in step. The skill now says what the message holds and which parts of it can't be trusted, how late it comes, what active events cost the person who saves, and how to keep a change log of your own instead. Business events through Dataverse are still not measured.
+
+### Corrected
+
+- **Eight of the plugin's own XML samples had a property in an order F&O skips** (`xpp-enums.md`, `xpp-forms.md`, `xpp-tables.md`, `xpp-templates.md`), and the data source template put its methods where they are never read. If you copied one, run the lint on the result.
+- XPP017 and XPP018 no longer report reserved words and `order by` inside a string literal, such as the SQL of a computed column.
+- `xpp-write-test`: the sample that waits for another session's lock disables the buffer's cache first, and a business date is read in the company's time zone, not the user's.
+- `xpp-data-entities`: `$select` inside `$expand` is refused on 10.0.46 and accepted on 10.0.49.
+
+### Lessons, each in the skill where an agent meets the problem
+
+- **`xpp-conventions-classes`**: lock reads, lock order, dates and time zones, rules in `insert()`/`update()` instead of data event handlers.
+- **`xpp-batch-jobs`, `xpp-performance`**: event handlers undo set-based writes; do repeated work once per transaction.
+- **`xpp-data-entities`, `fno-contract-tests`**: the order inside a changeset, what a POST answers, what `postLoad` does to a write, one action for many rows, action parameters that can't grow, memo fields, the model's version.
+- **`xpp-custom-services`**: failures that leave no text, and when a retry is safe.
+- **`xpp-purchasing-inventory`, `xpp-journal-posting`**: lock lines before the order, the refusal that means a purchasing policy, items that keep the vendor's batch number, what a purchase costs a project.
+- **`xpp-workflow`, `xpp-run-tests`, `fno-ude`, `xpp-db-sync`, `xpp-security`, `xpp-number-sequences`, `xpp-conventions-forms`, `al-to-xpp-porting`**: smaller ones, in place.
+
 ## 0.7.0 — 2026-12-18
 
 What a product's purchasing, planning and approval phases taught, and what its event phase needs. Platform claims cite Microsoft Learn pages read on 2026-12-18; the rest was observed on a 10.0.46 dev VM or on 10.0.49 UDEs, and says which. The event paths haven't been run on an environment, and the skill says so. The X++ samples weren't compiled as they stand; a call that neither compiled code nor a Learn page confirms is marked in the sample.

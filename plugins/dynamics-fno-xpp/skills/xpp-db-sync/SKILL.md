@@ -45,8 +45,8 @@ Dropping an entity view loses no data; dropping a table does, so the user names 
 ## Traps
 
 - **An old view can survive a sync.** When a computed column's method throws, the view isn't rebuilt: the log says "The view … can not be created in the database", the older view stays, and the app shows blanks or old values with no error (observed on a 10.0.49 UDE, 2026-12-17). The usual cause is a field whose configuration key is off in that environment, so it passes on your VM and fails elsewhere. Search every sync log for that text. The fix is in the column's method (`xpp-data-entities` section 4).
-- **A code-only deploy leaves computed columns as they were.** Their SQL is written at sync only. After you change one, sync the entity.
-- **A table sync doesn't sync security.** A new role can't be assigned until `-syncmode=partialsecurity` has run with the roles, duties and privileges you changed (23 s on a 10.0.46 dev VM).
+- **A code-only deploy leaves computed columns as they were.** Their SQL is written at sync only. After you change one, sync the entity. A computed column that publishes the model's version is one of these: a deploy that only raises the number still needs a sync, or the environment keeps reporting the old version.
+- **A table sync doesn't sync security.** A new role can't be assigned until `-syncmode=partialsecurity` has run with the roles, duties and privileges you changed (23 s on a 10.0.46 dev VM). An extensible data security policy is the dangerous one: built but not synced, it filters nothing, and reads return every row with no error. Prove a policy with a read as a restricted user.
 - **After you move an object to another module, or delete one**, delete the modules' `XppMetadata` and `Resources` folders and build again, or the object is found twice. Keep `bin`: the AOS and the batch service hold its files open. (Observed on a 10.0.46 dev VM.)
 
 ## Evidence

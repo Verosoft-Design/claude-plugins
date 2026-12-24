@@ -119,10 +119,10 @@ Link child data sources to parent using `JoinSource`:
     <AxFormDataSource xmlns="">
         <Name>TAGWorkProcedureRequirement</Name>
         <Table>TAGWorkProcedureRequirement</Table>
-        <InsertAtEnd>No</InsertAtEnd>
-        <InsertIfEmpty>No</InsertIfEmpty>
         <JoinSource>TAGWorkProcedure</JoinSource>
         <LinkType>Delayed</LinkType>
+        <InsertAtEnd>No</InsertAtEnd>
+        <InsertIfEmpty>No</InsertIfEmpty>
     </AxFormDataSource>
 </DataSources>
 ```
@@ -320,11 +320,11 @@ The ActionPane containing line buttons MUST have `<DataSource>` set to the child
 <AxFormControl xmlns="" i:type="AxFormActionPaneControl">
     <Name>LinesActionPane</Name>
     <Type>ActionPane</Type>
-    <DataSource>TAGWorkOrderTemplateLine</DataSource>
-    <Style>Strip</Style>
     <Controls>
         <!-- Buttons here inherit the data source context -->
     </Controls>
+    <DataSource>TAGWorkOrderTemplateLine</DataSource>
+    <Style>Strip</Style>
 </AxFormControl>
 ```
 
@@ -475,10 +475,10 @@ This shape builds, and suits an internal or test-only form. A form users work in
     <Caption xmlns="">Asset Health Workspace</Caption>
     <Pattern xmlns="">WorkspaceOperational</Pattern>
     <PatternVersion xmlns="">1.1</PatternVersion>
-    <Style xmlns="">Workspace</Style>
-    <ViewEditMode xmlns="">View</ViewEditMode>
     <ShowDeleteButton xmlns="">No</ShowDeleteButton>
     <ShowNewButton xmlns="">No</ShowNewButton>
+    <Style xmlns="">Workspace</Style>
+    <ViewEditMode xmlns="">View</ViewEditMode>
 </Design>
 ```
 

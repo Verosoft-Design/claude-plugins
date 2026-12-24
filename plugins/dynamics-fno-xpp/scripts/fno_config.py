@@ -12,7 +12,8 @@ no comments, no trailing commas.
       "denyMicrosoftMaintenance": true,
       "denyPrefixes": ["Contoso"],
       "contract": "api/contract.json",
-      "contractPrefix": "cto"
+      "contractPrefix": "cto",
+      "setBasedTables": ["CTOWidgetLedger"]
     }
 
     denyMicrosoftMaintenance  true: the model builds its own maintenance objects, so Microsoft's Asset
@@ -27,6 +28,8 @@ no comments, no trailing commas.
     contractPrefix            entity and entity set names are published as <prefix><Name>, the contract's
                               name with its first letter upper-cased (widgets -> ctoWidgets), so no
                               standard entity can own one. Action names keep the contract's
+    setBasedTables            tables whose bulk writes must stay set-based: the lint warns about an
+                              Inserted or Updated data event handler on one (XPP025). Off by default
     FNO_XPP_DENY_MICROSOFT_MAINTENANCE   1 or 0
     FNO_XPP_DENY_PREFIXES     comma-separated prefixes, instead of denyPrefixes; empty for none
     FNO_XPP_CONTRACT          path to the contract file (relative paths resolve against CLAUDE_PROJECT_DIR)
@@ -63,7 +66,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 CONFIG_NAME = ".fno-xpp.json"
-SETTINGS = ("denyMicrosoftMaintenance", "denyPrefixes", "contract", "contractPrefix")
+SETTINGS = ("denyMicrosoftMaintenance", "denyPrefixes", "contract", "contractPrefix", "setBasedTables")
 # Microsoft's Asset Management: the prefix of its objects, and the package that holds them (survey of
 # the standard metadata on 10.0.46; see xpp_xml_facts.json).
 MAINTENANCE_PREFIX = "EntAsset"
@@ -81,6 +84,7 @@ class Config:
     deny_modules: list[str] = field(default_factory=list)
     contract_paths: list[Path] = field(default_factory=list)
     contract_prefix: str = ""
+    set_based_tables: list[str] = field(default_factory=list)
     source: Path | None = None              # the .fno-xpp.json that applied, if any
     deny_origin: str = ""                   # which settings the denied names come from
     maintenance_decided: bool = False       # the project (or the environment) said yes or no
@@ -208,6 +212,12 @@ def load(file_path: Path, project_dir: Path | None = None) -> Config:
                 origins["maintenance"] = f"denyMicrosoftMaintenance in {source}"
             else:
                 cfg.errors.append(f"{source}: denyMicrosoftMaintenance must be true or false")
+        if "setBasedTables" in data:
+            tables = data["setBasedTables"]
+            if isinstance(tables, list) and all(isinstance(t, str) for t in tables):
+                cfg.set_based_tables = [t.strip() for t in tables if t.strip()]
+            else:
+                cfg.errors.append(f"{source}: setBasedTables must be a list of table names")
         contract = data.get("contract")
         paths = [contract] if isinstance(contract, str) else contract
         if isinstance(paths, list) and all(isinstance(c, str) for c in paths):

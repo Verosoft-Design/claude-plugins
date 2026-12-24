@@ -63,13 +63,16 @@ def describe(pkg: fno_model.Package, root: Path, prefix_override: str) -> list[s
 
 
 def lint_settings(packages: list[fno_model.Package], root: Path) -> list[str]:
-    """One line on the two checks that are off until the project turns them on, once per settings file."""
+    """One line on the checks that are off until the project turns them on, once per settings file."""
     lines: list[str] = []
     for pkg in packages:
         cfg = fno_config.load(pkg.path, root)
         deny = f"on ({', '.join(cfg.deny_prefixes)})" if cfg.deny_prefixes else "off"
         contract = f"on ({', '.join(p.name for p in cfg.contract_paths)})" if cfg.contract_paths else "off"
-        line = f"Lint settings ({fno_config.CONFIG_NAME}): deny-list {deny}; API contract check {contract}."
+        line = f"Lint settings ({fno_config.CONFIG_NAME}): deny-list {deny}; API contract check {contract}"
+        if cfg.set_based_tables:
+            line += f"; no data event handlers on {', '.join(cfg.set_based_tables)}"
+        line += "."
         unanswered = [name for name, decided in (("denyMicrosoftMaintenance", cfg.maintenance_decided),
                                                  ("contract", cfg.contract_decided)) if not decided]
         if unanswered and not cfg.unreadable:

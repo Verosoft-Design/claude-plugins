@@ -17,8 +17,8 @@ Reference templates for creating new F&O artifacts. Copy and modify as needed.
 <AxEdt xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns=""
     i:type="AxEdtString">
     <Name>TAGEdtMyString</Name>
-    <Label>@TAGLabels:MyStringField</Label>
     <HelpText>@TAGLabels:DescriptionOfTheFieldHelp</HelpText>
+    <Label>@TAGLabels:MyStringField</Label>
     <StringSize>30</StringSize>
 </AxEdt>
 ```
@@ -278,10 +278,10 @@ public class TAGMyForm extends FormRun
                 <Name>MainGrid</Name>
                 <Type>Grid</Type>
                 <FormControlExtension i:nil="true" />
-                <DataSource>TAGMyTable</DataSource>
                 <Controls>
                     <!-- Add field controls here -->
                 </Controls>
+                <DataSource>TAGMyTable</DataSource>
             </AxFormControl>
         </Controls>
     </Design>
@@ -391,27 +391,39 @@ public class TAGMyBasicForm extends FormRun
 
 ## Data Source with Query Range Template
 
-**Checked 2026-10-29, inconsistent with `xpp-forms.md`:** this template puts `<Methods>` inside `<AxFormDataSource>`, but the forms rule (dual structure) and standard forms put data source method overrides under `<SourceCode><DataSources xmlns=""><DataSource><Name>…</Name><Methods>`. Use that structure; this one is kept only as it was written.
+The method override goes under `<SourceCode>`, the metadata under `<DataSources>`, both under the same name (the dual structure in `xpp-forms.md`). In `<AxFormDataSource>` itself, a `<Methods>` element isn't read.
 
 ```xml
-<AxFormDataSource xmlns="">
-    <Name>TAGMyTable</Name>
-    <Table>TAGMyTable</Table>
-    <InsertAtEnd>No</InsertAtEnd>
-    <InsertIfEmpty>No</InsertIfEmpty>
-    <Methods>
-        <Method>
-            <Name>init</Name>
-            <Source><![CDATA[
+<SourceCode>
+    <Methods xmlns="" />
+    <DataSources xmlns="">
+        <DataSource>
+            <Name>TAGMyTable</Name>
+            <Methods>
+                <Method>
+                    <Name>init</Name>
+                    <Source><![CDATA[
     public void init()
     {
         super();
-        QueryBuildDataSource qbds = this.queryBuildDataSource();
-        qbds.addRange(fieldNum(TAGMyTable, SomeField)).value(queryValue(0));
+        this.queryBuildDataSource().addRange(fieldNum(TAGMyTable, SomeField)).value(queryValue(0));
     }
 ]]></Source>
-        </Method>
-    </Methods>
-    <Fields />
-</AxFormDataSource>
+                </Method>
+            </Methods>
+            <Fields />
+        </DataSource>
+    </DataSources>
+    <DataControls xmlns="" />
+    <Members xmlns="" />
+</SourceCode>
+<DataSources>
+    <AxFormDataSource xmlns="">
+        <Name>TAGMyTable</Name>
+        <Table>TAGMyTable</Table>
+        <Fields />
+        <InsertAtEnd>No</InsertAtEnd>
+        <InsertIfEmpty>No</InsertIfEmpty>
+    </AxFormDataSource>
+</DataSources>
 ```

@@ -20,9 +20,10 @@ A review that cites its sources. Every finding points at a knowledge article tha
 
 Run these first and fold their output in as findings.
 
-1. **XML lint:** `python ${CLAUDE_PLUGIN_ROOT}/scripts/xpp-xml-lint.py <files>` (XPP001–XPP021). Name in the report which optional checks ran: the deny-list (XPP019) and the API contract (XPP020, XPP021) are off until `.fno-xpp.json` turns them on (`xpp-conventions`). Lint errors are `blocker` (the model won't load or build) or `major` (deny-list XPP019, contract XPP020); warnings are `minor`. Finding id `lint:<code>`, `references: [{ "path": "scripts/xpp-xml-lint.py" }]`, `confidence: high`.
+1. **XML lint:** `python ${CLAUDE_PLUGIN_ROOT}/scripts/xpp-xml-lint.py <files>` (XPP001–XPP025). Name in the report which optional checks ran: the deny-list (XPP019), the API contract (XPP020, XPP021) and the tables that must stay set-based (XPP025) are off until `.fno-xpp.json` turns them on (`xpp-conventions`). Lint errors are `blocker` (the model won't load or build) or `major` (deny-list XPP019, contract XPP020, and what builds but is silently dropped: XPP022, XPP023); warnings are `minor`, except a lock read that takes no lock (XPP024), which is `major` once you've read the code and no path disables the cache. Finding id `lint:<code>`, `references: [{ "path": "scripts/xpp-xml-lint.py" }]`, `confidence: high`.
 2. **xppbp**, when a build box or dev environment is reachable: `scripts/xpp-bp-check.ps1` (see `xpp-feedback-loops`). Each BP error is `major`, each warning `minor`, id `xppbp:<moniker>`, `references: [{ "path": "scripts/xpp-bp-check.ps1" }]`. Without a build box, say so in `outcome-reason` and continue; don't guess what xppbp would say.
-3. **d365fo MCP**, when connected: `analyze_code` / `validate_code` on changed X++ methods, `security_info` on new entry points.
+3. **Model version:** `python ${CLAUDE_PLUGIN_ROOT}/scripts/xpp-model-version.py --base <base>`. Exit 1 is a `major` finding when the repo has a contract, else `minor`: id `lint:model-version`, `references: [{ "path": "scripts/xpp-model-version.py" }]`. Exit 2 means that it couldn't check: say so.
+4. **d365fo MCP**, when connected: `analyze_code` / `validate_code` on changed X++ methods, `security_info` on new entry points.
 
 ## 3. Knowledge passes, one per domain
 
@@ -30,9 +31,9 @@ Build the index: every `XQ/{custom,community,microsoft}/knowledge/<domain>/*.md`
 
 | Domain | Looks at |
 | --- | --- |
-| performance | selects, loops, set-based statements, display methods, table cache settings, form preloading, the order of an entity's list |
+| performance | selects, loops, set-based statements, display methods, table cache settings, form preloading, the order of an entity's list, data event handlers on tables written in bulk |
 | ui | form `init`/`executeQuery`, ranges, form patterns and which one a core record takes, raw RecIds on forms, saved views, buttons that open a related list |
-| error-handling | transactions, `try`/`catch` inside `ttsbegin`, success reported for a posting that didn't post |
+| error-handling | transactions, `try`/`catch` inside `ttsbegin`, success reported for a posting that didn't post, lock reads the cache answers |
 | data-modeling | keys, indexes, relations and delete actions, EDTs, extension width, computed columns and configuration keys |
 | extensibility | Chain of Command shape and `next`, extension naming and targets, no in-place changes |
 | batch | batch classes, `pack`/`unpack`, SysOperation |
@@ -68,6 +69,10 @@ Each came from a real miss in a product that posts, buys and approves. Ask the o
 | --- | --- |
 | Success | Does it report success only for what really posted? Is the standard call's result read back, not assumed? |
 | Retry | The client times out and calls again: does it find the first call's document by its request key, or make a second? What stands when the call stops halfway, after a commit? |
+| Failure text | What does the caller get for an update conflict, a deadlock or a lost connection, which write nothing to the infolog? Can an empty text read as success? |
+| Locks | Does each lock read reach SQL? Are the tables locked in the order the standard code locks them? Is a retry safe after a commit? |
+| Dates | Are a date and its time taken in one zone? Whose day is it, for a service account in UTC? |
+| Ways in | Does each rule hold for the form, OData, the import and code alike? |
 | Refusal | Is everything checked before the first write? Does a refusal leave nothing behind? |
 | Quantities | In which unit is each quantity? Are two units ever added or compared? |
 | Prices | Is the price divided by its price unit, once? Is the cost the site's? Is 0 treated as a value? |

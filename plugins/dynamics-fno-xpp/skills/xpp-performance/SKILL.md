@@ -19,14 +19,15 @@ Measured while building a product's third phase (2026-12-15): one call, a readin
 ## 2. Read for the set, not for the row
 
 - **No lookup inside a loop.** A status, an order type's setting or "does an assignment exist" read once a row is a statement a row. Read it for the whole set before the loop, into a `Map` or `Set`: one select with a join, an exists join or a range of keys. The readiness check's per-order lookups became two reads for the whole set.
-- **An entity's `postLoad` runs once a row.** A virtual field that reads the row's record again by its key is a statement a row on every OData page. Build it from the entity's own fields, and read only for the rows that truly need it. Observed: 10,000 rows through an entity went from 10,052 statements to 34 (5.9 s to 2.1 s on the VM, 17.7 s to 3.9 s on the UDE).
+- **Work that repeats within one transaction is done once.** Code that runs from a table's `update()` can run hundreds of times in one save. Keep what it has done, or read, in a static `Map` together with `appl.curTransactionId(true)`, and start again when that ID changes: 0.1 ms a repeated call instead of 4.5 ms (observed on a 10.0.49 UDE; Learn has no page on the method). Keep only what the transaction itself can't change, and don't use it at transaction level 0.
+- **An entity's `postLoad` runs once a row**, whatever `$select` asks for. A virtual field that reads the row's record again by its key is a statement a row on every OData page. Build it from the entity's own fields, and read only for the rows that truly need it. Observed: 10,000 rows through an entity went from 10,052 statements to 34 (5.9 s to 2.1 s on the VM, 17.7 s to 3.9 s on the UDE).
 - **Read the fields you use.** A wide table read whole costs every field's transfer: 5,000 work orders at 81 fields against the 12 the call needed. Use a field list, or a SysDa projection.
 
 ## 3. Insert set-based
 
 - **Rows that come from a query go in one statement.** Use `insert_recordset`, or SysDa when the query is built at run time from the caller's filter: `SysDaInsertObject` with its fields, a `SysDaQueryObject` whose projection lists the source fields in the same order, then `new SysDaInsertStatement().insert(insertObject)` [SysDa] [Insert]. One statement, however many rows.
 - **`RecordInsertList` into a TempDB table sent one INSERT a row** (observed on the dev VM and on a UDE, counted as in section 1: 10,000 inserts for 5,000 keys and 5,000 result rows). Learn says an array insert goes in one database trip [Insert], and lists "non-SQL tables" among the cases that fall back to row by row without saying whether a TempDB table is one [Data perf]. Don't count on it for a TempDB table: count the statements.
-- When set-based statements fall back to row by row, and what `skip*` skips: `xpp-batch-jobs` section 6, and the review article `xpp-set-based-operations`.
+- When set-based statements fall back to row by row (a data event handler does it too), and what `skip*` skips: `xpp-batch-jobs` section 6, and the review article `xpp-set-based-operations`.
 
 ## 4. Temporary tables
 

@@ -14,6 +14,7 @@ The model is a hierarchy: **permissions** (access to securable objects) are grou
 
 - A privilege names the entry point and a level of access (Read, Delete and so on). At run time that level applies to the securable objects the entry point leads to, so the privilege covers the tables, fields and methods the form or service touches. [Architecture] [Role-based]
 - A form that edits data usually gets a view privilege (Read) and a maintain privilege (Delete, the highest level). Match the names standard privileges use for similar objects: ask the d365fo MCP (`security_info` on a standard menu item, `search` type privilege).
+- **A filtered list needs privileges of its own.** With privileges only for the main list, users had no New and Edit on the filtered one (observed on 10.0.49). Put its menu item in the same view and maintain privileges, and open it as a user with the role: an administrator never sees this.
 - Service operations from `xpp-custom-services` go into a privilege the same way, as service operation entry points. **The privilege's Invoke grant is what authorizes the call** (measured on 10.0.46, 2026-12-10): a non-admin user whose only role reached the privilege through a duty called the operation, and the operation read standard tables with no table grants. Don't add `SysEntryPointAttribute`: `xppc` on 10.0.46 reports it obsolete ("deprecated in AX7").
 
 ## 2. Data entities
