@@ -225,12 +225,12 @@ Use these existing EDTs when referencing standard tables:
     <Name>FormExtensionControlTAGWorkProcedure</Name>
     <FormControl xmlns="" i:type="AxFormReferenceGroupControl">
         <Name>TAGWorkProcedure</Name>
+        <ElementPosition>300000000</ElementPosition>
         <Type>ReferenceGroup</Type>
         <FormControlExtension i:nil="true" />
         <Controls />
         <DataSource>WorkOrderLine</DataSource>
         <ReferenceField>TAGWorkProcedureRecId</ReferenceField>
-        <ElementPosition>300000000</ElementPosition>
     </FormControl>
     <Parent>LinesGrid</Parent>
 </AxFormExtensionControl>

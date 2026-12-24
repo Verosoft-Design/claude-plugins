@@ -790,7 +790,7 @@
   "while"
  ],
  "_sourceReservedWords": "X++ parser reserved words (XppParser.Keywords.KeywordHashSet, xppc 7.0.7996.33), as captured in d365fo-mcp-server src/knowledge/compilerFacts.generated.ts (MIT License, Copyright (c) 2026 dynamics365ninja), minus the exempted 'in'.",
- "_sourcePropertyOrder": "Order of the properties inside an element, for 115 element types: read from about 3,000 metadata files that Microsoft's metadata library (10.0.46) had read back without dropping a property, December 2026. Each text is a run of names in the order the library reads them; two names no run connects are not compared. Not a full schema.",
+ "_sourcePropertyOrder": "Order of the properties inside an element, for 115 element types: read from about 3,000 metadata files that Microsoft's metadata library (10.0.46) had read back without dropping a property, December 2026. ElementPosition, FilterExpression and VerticalSpacing on form controls come from 50 public form and form extension files, among them Microsoft's Fleet Management sample, in which no two contradict each other. Each text is a run of names in the order the library reads them; two names no run connects are not compared. Not a full schema.",
  "propertyOrder": {
   "Approve": [
    "Name ActionMenuItem EventHandler"
@@ -876,25 +876,37 @@
   ],
   "AxFormActionPaneControl": [
    "Name AutoDeclaration Type FormControlExtension Controls AlignChild AlignChildren ArrangeMethod",
-   "Controls DataSource Style"
+   "Controls DataSource Style",
+   "AutoDeclaration ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxFormActionPaneTabControl": [
-   "Name Type FormControlExtension Controls Caption"
+   "Name Type FormControlExtension Controls Caption",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxFormButtonGroupControl": [
    "Name Type WidthMode FormControlExtension Controls ArrangeMethod Style",
-   "Controls Caption"
+   "Controls Caption",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing WidthMode"
   ],
   "AxFormCheckBoxControl": [
-   "Name AllowEdit Type FormControlExtension DataField DataSource"
+   "Name AllowEdit Type FormControlExtension DataField DataSource",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxFormComboBoxControl": [
-   "Name AllowEdit Type FormControlExtension DataField DataSource Items"
+   "Name AllowEdit Type FormControlExtension DataField DataSource Items",
+   "AllowEdit ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxFormCommandButtonControl": [
    "Name AutoDeclaration Type Visible FormControlExtension Command NeedsRecord Text",
    "Command DefaultButton",
-   "Command SaveRecord"
+   "Command SaveRecord",
+   "AutoDeclaration ElementPosition FilterExpression Type",
+   "Type VerticalSpacing Visible"
   ],
   "AxFormContainerControl": [
    "Name HeightMode Type WidthMode FormControlExtension Controls"
@@ -917,16 +929,22 @@
   ],
   "AxFormDateControl": [
    "Name AllowEdit Type FormControlExtension DataField DataSource Label",
-   "Name AutoDeclaration Type FormControlExtension DataMethod DataSource"
+   "Name AutoDeclaration Type FormControlExtension DataMethod DataSource",
+   "AutoDeclaration ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxFormDateTimeControl": [
    "Name AllowEdit Type FormControlExtension DataField DataSource Label",
-   "FormControlExtension DataMethod DataSource"
+   "FormControlExtension DataMethod DataSource",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxFormGridControl": [
    "Name AllowEdit AutoDeclaration Type WidthMode FormControlExtension Controls AlternateRowShading DataSource DefaultAction MultiSelect ShowRowLabels Style VisibleRows VisibleRowsMode",
    "DataSource GridLinesStyle MultiSelect",
-   "DataSource HighlightActive MultiSelect"
+   "DataSource HighlightActive MultiSelect",
+   "AutoDeclaration ElementPosition FilterExpression Type",
+   "Type VerticalSpacing WidthMode"
   ],
   "AxFormGroupControl": [
    "Name ExtendedStyle Pattern PatternVersion Type Width WidthMode FormControlExtension Controls ArrangeMethod Breakable FrameType Style ViewEditMode",
@@ -935,7 +953,10 @@
    "Name HeightMode Pattern PatternVersion Type Visible FormControlExtension Controls AllowUserSetup FrameType",
    "Controls ColumnsMode FrameType",
    "ArrangeMethod DataSource",
-   "Controls Caption"
+   "Controls Caption",
+   "AutoDeclaration ElementPosition ExtendedStyle",
+   "ExtendedStyle FilterExpression HeightMode",
+   "Type VerticalSpacing Visible"
   ],
   "AxFormGuidControl": [
    "Name AllowEdit Type FormControlExtension DataField DataSource"
@@ -945,50 +966,68 @@
   ],
   "AxFormIntegerControl": [
    "Name AllowEdit Type FormControlExtension DataField DataSource Label",
-   "FormControlExtension DataMethod DataSource"
+   "FormControlExtension DataMethod DataSource",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxFormMenuFunctionButtonControl": [
    "Name Type Visible FormControlExtension ButtonDisplay DataSource MenuItemName MenuItemType NeedsRecord Text",
-   "MenuItemName Style"
+   "MenuItemName Style",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing Visible"
   ],
   "AxFormPartReference": [
    "Name DataSource DataSourceRelation MenuItemName RunMode"
   ],
   "AxFormRealControl": [
    "Name AllowEdit Type FormControlExtension DataField DataSource Label",
-   "FormControlExtension DataMethod DataSource"
+   "FormControlExtension DataMethod DataSource",
+   "AllowEdit ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxFormReferenceGroupControl": [
-   "Name AllowEdit Type FormControlExtension Controls DataSource ReferenceField ReplacementFieldGroup"
+   "Name AllowEdit Type FormControlExtension Controls DataSource ReferenceField ReplacementFieldGroup",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxFormReferencedDataSource": [
    "Name Table Fields ReferencedDataSources JoinSource LinkType JoinRelation"
   ],
   "AxFormStaticTextControl": [
    "Name AutoDeclaration HeightMode Type WidthMode FormControlExtension Style Text",
-   "Name Skip Type"
+   "Name Skip Type",
+   "AutoDeclaration ElementPosition FilterExpression HeightMode",
+   "Type VerticalSpacing WidthMode"
   ],
   "AxFormStringControl": [
    "Name AllowEdit Skip Type WidthMode FormControlExtension CacheDataMethod DataMethod DataSource ShowLabel Style ViewEditMode",
    "Name DataRelationPath Type WidthMode FormControlExtension DataField DataSource Label",
-   "Name AutoDeclaration Skip Type WidthMode FormControlExtension DataField DataSource LookupButton"
+   "Name AutoDeclaration Skip Type WidthMode FormControlExtension DataField DataSource LookupButton",
+   "AutoDeclaration ElementPosition FilterExpression Skip",
+   "Type VerticalSpacing WidthMode"
   ],
   "AxFormTabControl": [
    "Name Height HeightMode Type FormControlExtension Controls ArrangeMethod Style",
    "Name AutoDeclaration Type FormControlExtension Controls ShowTabs",
-   "Name ExtendedStyle Type"
+   "Name ExtendedStyle Type",
+   "AutoDeclaration ElementPosition FilterExpression HeightMode",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxFormTabPageControl": [
    "Name AutoDeclaration Pattern PatternVersion Type WidthMode FormControlExtension Controls ArrangeMethod Caption DataSource FastTabExpanded",
    "Name ExtendedStyle Pattern PatternVersion Type WidthMode FormControlExtension Controls ColumnsMode Caption Scrollbars",
    "Name HeightMode Pattern PatternVersion Type WidthMode FormControlExtension Controls HideIfEmpty Caption",
-   "Controls PanelStyle Style"
+   "Controls PanelStyle Style",
+   "AutoDeclaration ElementPosition FilterExpression HeightMode",
+   "Type VerticalSpacing WidthMode"
   ],
   "AxFormTimeControl": [
    "Name Type FormControlExtension DataField DataSource"
   ],
   "AxFormTreeControl": [
-   "Name AutoDeclaration HeightMode Type FormControlExtension"
+   "Name AutoDeclaration HeightMode Type FormControlExtension",
+   "AutoDeclaration ElementPosition FilterExpression HeightMode",
+   "Type VerticalSpacing FormControlExtension"
   ],
   "AxMenu": [
    "Name Label Elements"

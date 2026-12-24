@@ -11,11 +11,11 @@ application-area: [all]
 
 ## Description
 
-A static method with `[DataEventHandler(tableStr(…), DataEventType::Updated)]`, or `Inserted`, makes every `update_recordset` on that table run `update()` once a row. `skipDataMethods(true)` doesn't prevent it. Observed on a 10.0.49 unified developer environment in December 2026. Microsoft Learn's table of what makes a set-based statement fall back to record by record doesn't list event handlers. The cost lands far from the handler, in a posting or batch job that nobody changed.
+Static methods with `[DataEventHandler(tableStr(…), DataEventType::Updated)]` and `Inserted` make every `update_recordset` on that table run `update()` once a row. `skipDataMethods(true)` doesn't prevent it. Observed on a 10.0.49 unified developer environment in December 2026, on tables with both handlers; one of the two alone, `insert_recordset` and `delete_from` weren't tried. Microsoft Learn's table of what makes a set-based statement fall back to record by record doesn't list event handlers. The cost lands far from the handler, in a posting or batch job that nobody changed.
 
 ## Best Practice
 
-On a table you own, put the rule in the table's `insert()` or `update()`. Bulk code that calls `skipDataMethods(true)` then stays set-based, and does what the rule needs itself, in one more set-based statement. List such tables in `.fno-xpp.json` under `setBasedTables`. On a standard table you can't change, find out who writes it in bulk before you subscribe, and measure that path before and after.
+On a table you own, put the rule in the table's `insert()` or `update()`. Bulk code that calls `skipDataMethods(true)` then stays set-based, and does what the rule needs itself, in one more set-based statement. List such tables in `.fno-xpp.json` under `setBasedTables`. Where the handler may be skipped, try `skipEvents(true)` first, and count the statements. On a standard table you can't change, find out who writes it in bulk before you subscribe, and measure that path before and after.
 
 ## Anti Pattern
 

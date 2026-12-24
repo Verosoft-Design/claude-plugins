@@ -25,5 +25,5 @@ Call `disableCache(true)` on the buffer that selects, directly before `select pe
 
 - Observed on a 10.0.46 dev environment, December 2026: `NotInTTS`, one AOS. Other cache settings and several AOS instances weren't tried.
 - Microsoft Learn, *System tables* (`disableCache`: "Gets and sets the property that indicates whether caching is disabled."): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/system-tables (read 2026-12-24).
-- Microsoft Learn, *Single-record caching* (AX 2012, archived), says of `NotInTTS`: "The record is select-locked when read in a transaction". That isn't what was observed: https://learn.microsoft.com/previous-versions/dynamicsax-2012/developer/single-record-caching (read 2026-12-24).
-- Checked by lint XPP024 for `select pessimisticLock`. It doesn't see `selectForUpdate`, a `Query` or SysDa.
+- Microsoft Learn, *Single-record caching* (AX 2012, archived), shows the same for `NotInTTS` in its sample: "The query uses the database because the forupdate keyword is used", then "The query uses the cache because the forupdate keyword was used previously". For `Found` and `FoundAndEmpty` it says that a "select forUpdate in a transaction forces reading from the database": https://learn.microsoft.com/previous-versions/dynamicsax-2012/developer/single-record-caching (read 2026-12-24).
+- Checked by lint XPP024 for `select pessimisticLock`. It doesn't see `selectForUpdate`, a `Query` or SysDa, and it can't tell whether the transaction has read the row before.

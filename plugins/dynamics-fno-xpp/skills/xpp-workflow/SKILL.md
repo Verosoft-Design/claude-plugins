@@ -285,7 +285,7 @@ BC approval workflows become F&O workflow types. Map: BC document status (Open, 
   - Test users need a domain, an account type, a language and a SID, or `runAs` opens no session for them.
   - In `tearDown`, recall the workflow, then delete the document (a requisition once it reads Draft).
 - "Cannot create a record in Alerts - event inbox data (EventInboxData)" came from demo data: rows already stood at numbers the sequence was about to hand out. It isn't your code. Each fault uses up one number, so recall and submit again: the next one can pass, or meet the next old row. (Observed on a 10.0.49 UDE, 2026-12-16 and 22.)
-- A rejected document goes back to its submitter, who needs a role that opens it: without one, the rejected work item can't be handled (observed on 10.0.49).
+- A rejected document goes back to its submitter, who needs a role that opens it. Without one, the **approver's** Reject or Request change fails with "Work item could not be created. Insufficient security permissions" (observed on a purchase order, 10.0.49).
 - In the UI loop: configure a one-step approval, submit, approve as a second user, check the status and the workflow history. The UI loop is verified on a 10.0.46 dev VM (`xpp-ui-test`); this workflow check hasn't been run.
 
 ## Common mistakes

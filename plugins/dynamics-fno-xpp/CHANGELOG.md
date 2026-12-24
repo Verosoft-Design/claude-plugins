@@ -7,13 +7,13 @@ What the fifth phase of a port to F&O taught: mostly what F&O skips, drops or sl
 ### Added
 
 - **Four lint checks** (26 in all):
-  - **XPP022** (error): a property that comes after one it must come before. F&O reads an element's properties in one order and skips a late one without a word. 115 element types, from about 3,000 files that Microsoft's metadata library read back whole;
-  - **XPP023** (error): a form method in an element of `<SourceCode>` that F&O doesn't read, so it never runs;
-  - **XPP024** (warning): `select pessimisticLock` on a cached table without `disableCache(true)`;
+  - **XPP022** (error): a property with a value that comes after one it must come before. F&O reads an element's properties in one order and skips a late one without a word. 115 element types, from about 3,000 files that Microsoft's metadata library read back whole, and for three properties of form controls from public form files;
+  - **XPP023** (error): a form method anywhere but in the four places where standard forms keep them, so it never runs;
+  - **XPP024** (warning): `select pessimisticLock` on a cached table without `disableCache(true)`. Outside a unique key the text calls it a precaution, and a buffer whose type isn't declared in the method, the class or the form is left alone;
   - **XPP025** (warning): an Inserted or Updated data event handler on a table that the project lists in the new setting **`setBasedTables`**. Off until it is listed.
-- **`scripts/xpp-model-version.py --base <ref>`**: a branch that adds or removes a public entity, field, OData action or service operation must raise the model's version.
+- **`scripts/xpp-model-version.py --base <ref>`**: a branch that adds or removes a public entity, field, OData action or service operation must raise the model's version, above the merge base's and above the base branch's own, so two branches can't take one number.
 - **Two review articles** (47 in all; the frontmatter validator reports 0 errors): lock reads that reach the database, and data event handlers on tables written in bulk. `xpp-review` also asks about locks, failures without a text, dates, and the ways into a rule.
-- 40 tests (264). One of them holds the plugin's own XML samples to XPP022 and XPP023.
+- 69 tests (293). One of them holds the plugin's own XML samples that parse to XPP022 and XPP023.
 
 ### Reworked
 
@@ -21,9 +21,9 @@ What the fifth phase of a port to F&O taught: mostly what F&O skips, drops or sl
 
 ### Corrected
 
-- **Eight of the plugin's own XML samples had a property in an order F&O skips** (`xpp-enums.md`, `xpp-forms.md`, `xpp-tables.md`, `xpp-templates.md`), and the data source template put its methods where they are never read. If you copied one, run the lint on the result.
+- **Nine of the plugin's own XML samples had a property in an order F&O skips** (`xpp-enums.md`, `xpp-forms.md`, `xpp-tables.md`, `xpp-templates.md`), and the data source template put its methods where they are never read. If you copied one, run the lint on the result.
 - XPP017 and XPP018 no longer report reserved words and `order by` inside a string literal, such as the SQL of a computed column.
-- `xpp-write-test`: the sample that waits for another session's lock disables the buffer's cache first, and a business date is read in the company's time zone, not the user's.
+- `xpp-write-test`: the sample that waits for another session's lock disables the buffer's cache first, and a business date is read in the company's time zone, not the user's. A due date sample in `xpp-classes.md` did the same.
 - `xpp-data-entities`: `$select` inside `$expand` is refused on 10.0.46 and accepted on 10.0.49.
 
 ### Lessons, each in the skill where an agent meets the problem
@@ -31,8 +31,8 @@ What the fifth phase of a port to F&O taught: mostly what F&O skips, drops or sl
 - **`xpp-conventions-classes`**: lock reads, lock order, dates and time zones, rules in `insert()`/`update()` instead of data event handlers.
 - **`xpp-batch-jobs`, `xpp-performance`**: event handlers undo set-based writes; do repeated work once per transaction.
 - **`xpp-data-entities`, `fno-contract-tests`**: the order inside a changeset, what a POST answers, what `postLoad` does to a write, one action for many rows, action parameters that can't grow, memo fields, the model's version.
-- **`xpp-custom-services`**: failures that leave no text, and when a retry is safe.
-- **`xpp-purchasing-inventory`, `xpp-journal-posting`**: lock lines before the order, the refusal that means a purchasing policy, items that keep the vendor's batch number, what a purchase costs a project.
+- **`xpp-custom-services`**: failures that leave no text, and when a retry is safe: a duplicate key too is retried only when nothing was committed, and the sample checks it.
+- **`xpp-purchasing-inventory`, `xpp-journal-posting`**: lock lines before the order, the refusal that means a purchasing policy, project lines that can't take the vendor's batch number, what a purchase costs a project.
 - **`xpp-workflow`, `xpp-run-tests`, `fno-ude`, `xpp-db-sync`, `xpp-security`, `xpp-number-sequences`, `xpp-conventions-forms`, `al-to-xpp-porting`**: smaller ones, in place.
 
 ## 0.7.0 — 2026-12-18

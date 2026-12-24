@@ -76,16 +76,21 @@ When F&O calls an operation, nothing is around it: it runs at transaction level 
   - Answer an unknown company the way the reference API does (for example "Company zz9 doesn't exist." in the error field).
   - **Check the caller's role in that company before switching.** Whether F&O itself would refuse `changecompany` into a company the caller's roles don't cover is untested; the check is defence in depth, and it works: with it, a caller whose role was assigned to one company got "You have no role in company <company>." for another (observed on a 10.0.46 dev environment). The check: the user holds an enabled role that grants the operation's privilege (`SecurityUserRole`, the role's privileges in `SecurityRolePrivilegeExplodedGraph`), assigned for all companies or for this one (`SecurityUserRoleCondition`, *Assign organizations*). Answer "You have no role in company <company>." when it fails.
 - **One transaction.** The work runs between one `ttsbegin` and `ttscommit`, so a refusal rolls back all of it. Standard journals posted from the work post inside it too (`xpp-journal-posting`).
-- **Retry a duplicate key, here and only here.** Inside a transaction, only a catch that names `DuplicateKeyException` or `UpdateConflict` sees them; every other exception skips the catches inside it. Retry them only at level 0, where the whole transaction has rolled back, and rethrow them when `appl.ttsLevel() != 0`. `retry` runs the whole `try` block again [Exceptions] (`xpp-conventions-classes`, Transactions). Two calls that take the same "last + 1" key collide; the runner retries the loser up to a limit (`xSession::currentRetryCount()`), so it takes the next key instead of failing. **Don't retry an operation that commits more than one transaction** (a batch of documents each committed alone): its committed parts would run again. Answer it with a code.
-- **Retry a deadlock or an update conflict the same way, and only when nothing was committed.** Standard posting code can commit in the middle of your call, and a retry then posts twice. The kernel's `Application.onTtsNotifyCommit` delegate lets the runner count the commits since the call began (observed on a 10.0.49 UDE; we found no Learn page on it, so confirm it with `get_object_info`): zero, and a retry is safe. Wait a little longer before each try, and stop within the client's own timeout. In a batch of documents, each document is tried again on its own. The sample below doesn't retry them: it answers a code and leaves the retry to the client.
+- **Retry here and only here.** Inside a transaction, only a catch that names `DuplicateKeyException` or `UpdateConflict` sees them; every other exception skips the catches inside it. Retry them only at level 0, where the whole transaction has rolled back, and rethrow them when `appl.ttsLevel() != 0`. `retry` runs the whole `try` block again [Exceptions] (`xpp-conventions-classes`, Transactions). Two calls that take the same "last + 1" key collide; the runner retries the loser up to a limit (`xSession::currentRetryCount()`), so it takes the next key instead of failing.
+- **Retry only when nothing was committed.** Retry a duplicate key, an update conflict, a deadlock or a lost SQL connection only at level 0, and only when this session has committed nothing since the call began. An operation that commits in parts would repeat its committed parts: answer it with a code. In a batch of documents, each committed alone, try each document again on its own.
+  - The kernel's `Application.onTtsNotifyCommit` delegate lets the runner count the commits (observed on a 10.0.49 UDE; we found no Learn page on it, so confirm it with `get_object_info`).
+  - The count doesn't see calls to other systems, files, mail or writes on another connection: don't retry work that does those.
+  - Wait a little longer before each try, and stop within the client's own timeout.
+  - The sample below retries a duplicate key only. For the others it answers a code and leaves the retry to the client.
 - **Errors become a reply code.** Catch at level 0, after the transaction rolled back, and answer with a machine-readable code plus the text: `DuplicateKey`, `UpdateConflict`, `Deadlock`, your own codes (`NotFound`, `Changed` for a stale ETag), else `Error`. The client maps them: an update conflict or deadlock is worth a retry, a refusal isn't.
-- **The error text is the infolog**, collected since the call started (`infologLine()` before, the lines after), every level: a duplicate key's text reached the infolog at Info level (observed on a 10.0.46 dev environment). **Some failures write nothing there.** Learn: "Exception::CLRError, Exception::UpdateConflictNotRecovered, and system kernel exceptions are examples of exceptions that the Infolog doesn't automatically show." [Exceptions] An update conflict, a deadlock, a duplicate key and a lost SQL connection came back without text (observed on a 10.0.49 UDE), and in a reply where an empty error means success, each read as a success. So fall back to the innermost CLR message, then to the exception's name, and test that a failure without a message still answers one.
+- **The error text is the infolog**, collected since the call started (`infologLine()` before, the lines after), every level: a duplicate key's text reached the infolog at Info level (observed on a 10.0.46 dev environment). **Some failures write nothing there.** Learn: "Exception::CLRError, Exception::UpdateConflictNotRecovered, and system kernel exceptions are examples of exceptions that the Infolog doesn't automatically show." [Exceptions] An update conflict, a deadlock and a lost SQL connection came back without text (observed on a 10.0.49 UDE), and in a reply where an empty error means success, each read as a success. So fall back to the innermost CLR message, then to the exception's name, and test that a failure without a message still answers one.
 
 ```xpp
 public static MyServiceResponse run(DataAreaId _company, str _privilege, MyServiceWork _work)
 {
     MyServiceResponse response = new MyServiceResponse();
     int infologStart = infologLine();
+    int commitsAtStart = MyCommitCounter::count();   // yours: counts Application.onTtsNotifyCommit in this session
     try
     {
         MyServiceRunner::checkCompany(_company, _privilege);   // exists, and the caller has a role there
@@ -102,7 +107,8 @@ public static MyServiceResponse run(DataAreaId _company, str _privilege, MyServi
         {
             throw Exception::DuplicateKeyException;   // inside a caller's transaction: its level-0 code decides
         }
-        if (xSession::currentRetryCount() < MyServiceRunner::MaxRetries)   // Learn's example stops at 5
+        if (MyCommitCounter::count() == commitsAtStart                     // else a retry repeats what was committed
+            && xSession::currentRetryCount() < MyServiceRunner::MaxRetries)   // Learn's example stops at 5
         {
             retry;
         }
