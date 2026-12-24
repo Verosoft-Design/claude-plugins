@@ -35,7 +35,7 @@ Quick lookup table for common F&O build and metadata errors.
 | `Form control 'X' is not found` | Using `formControlStr()` for XML form | Use string literal: `controlName('X')` |
 | Card form opens with new blank record | `InsertIfEmpty` is `Yes` | Set `InsertIfEmpty` to `No` |
 | Passed record not displayed | Filter set in form `init()` | Move filter to data source `init()` |
-| A property has no effect, and nothing reports it | It comes after a property it must come before, so F&O skips it | Move it (lint XPP022 names the place) |
+| A property has no effect, and nothing reports it | It may come after a property it must come before: F&O can drop it then | Move it (lint XPP022 names the place) |
 | A form field's `modified`, `lookup` or `jumpRef` never runs, and nothing reports it | Its `<Method>` is in an element F&O doesn't read | `<SourceCode><DataSources><DataSource><Fields><Field><Methods>`, beside `<DataField>` (lint XPP023) |
 | Form renders blank (only title visible) | Missing pattern requirements | Add Pattern, PatternVersion, proper control structure |
 

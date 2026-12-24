@@ -46,8 +46,9 @@ breaks a build or the metadata reader before you ever reach Visual Studio:
                   a warning when the contract can't be read
   XPP021 warning  OData action ([SysODataAction] or [SysODataActionAttribute]) that isn't an action
                   of this entity in the API contract
-  XPP022 error    property with a value after one it must come before: the metadata library reads an
-                  element's properties in one order and skips a late one without a word. Only for the
+  XPP022 error    property with a value after one it must come before: files that F&O
+                  writes always have them in one order, and one that comes too late can be dropped
+                  without an error (seen on 10.0.46). Only for the
                   115 element types whose order is in xpp_xml_facts.json, and not inside <SourceCode>.
                   A late element that is empty loses nothing, so it isn't reported
   XPP023 error    form method anywhere but in the four places below <SourceCode> where standard forms
@@ -135,6 +136,7 @@ SELECT_OPTIONS = {w for w in NOT_IDENTIFIER_CHECKED if w not in ("from", "new")}
 # `Type a, b;` at the start of a statement, a parameter or a class member; never after other words
 DECLARATION_RE = re.compile(r"(?:\A|(?<=[;{}(,\]:]))\s*(?:(?:private|protected|public|internal|static|readonly|const|final)\s+)*"
                             r"([A-Za-z_]\w*)\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?=[;,)=])", re.IGNORECASE)
+MACRO_LINE_RE = re.compile(r"^[ \t]*#\w+(?:\.\w+)?(?:[ \t]*\([^\n)]*\))?[ \t]*;?", re.MULTILINE)     # a statement of its own
 NOT_A_TYPE_OR_NAME = {w.lower() for w in FACTS["xppReservedWords"]} | SELECT_OPTIONS | {"from", "delete", "this", "super", "var", "common"}
 DATA_EVENT_RE = re.compile(r"\bDataEventHandler(?:Attribute)?\s*\(\s*tableStr\s*\(\s*(\w+)\s*\)\s*,\s*"
                            r"DataEventType\s*::\s*(Inserted|Updated)\b", re.IGNORECASE)
@@ -263,11 +265,34 @@ def locked_reads(body: str) -> list[tuple[str, str]]:
     return out
 
 
+def names_after_value(src: str, start: int) -> list[str]:
+    """`w` and `x` in `Type v = find(1, 2), w, x = y;`, from the `=` on. Parameters have their own types."""
+    if src[start : start + 1] != "=":
+        return []
+    depth, parts = 0, [""]
+    for c in src[start:]:
+        depth += (c in "([") - (c in ")]")
+        if depth < 0 or c in ";{}":
+            break
+        if c == "," and not depth:
+            parts.append("")
+        else:
+            parts[-1] += c
+    out = []
+    for part in parts[1:]:
+        m = re.fullmatch(r"\s*([A-Za-z_]\w*)\s*(?:=(?!=).*)?", part, re.DOTALL)
+        if not m:
+            break
+        out.append(m.group(1))
+    return out
+
+
 def declared_types(src: str) -> dict[str, str]:
     """Variable name (lower case) -> type, from X++ declarations and parameters; the last one counts."""
     out: dict[str, str] = {}
+    src = MACRO_LINE_RE.sub(";", src)
     for m in DECLARATION_RE.finditer(src):
-        names = [n.lower() for n in re.split(r"\s*,\s*", m.group(2))]
+        names = [n.lower() for n in re.split(r"\s*,\s*", m.group(2)) + names_after_value(src, m.end())]
         if NOT_A_TYPE_OR_NAME.isdisjoint([m.group(1).lower(), *names]):
             out.update(dict.fromkeys(names, m.group(1)))
     return out
@@ -415,8 +440,8 @@ class Linter:
                 # a tag seen before is a list's next item, not a property
                 after = next((b for b in before if comes_before(kind, tag, b)), None) if tag not in before else None
                 if after:
-                    late[:] = [line, f"<{tag}> comes after <{after}> in {kind}: F&O reads the properties in one order and "
-                                     f"skips this one without a word. Move it before <{after}>"]
+                    late[:] = [line, f"<{tag}> comes after <{after}> in {kind}: F&O's own files always have it before, "
+                                     f"and a property out of order can be dropped without an error. Move it before <{after}>"]
                 before.append(tag)
             stack.append((tag, next((v for k, v in attrs.items() if k.endswith(":type")), tag), []))
 
@@ -555,7 +580,9 @@ class Linter:
                     setting = rf"\b{name}\s*\.\s*disableCache\s*\(\s*(\w+)\s*\)"
                     set_to = list(re.finditer(setting, before, re.IGNORECASE))
                     if not set_to and buffer.lower() not in own and any(
-                            re.search(setting, other, re.IGNORECASE) for e, other in code.items() if e is not el):
+                            value.lower() != "false" for e, other in code.items() if e is not el
+                            and buffer.lower() not in declared_types(other)
+                            for value in re.findall(setting, other, re.IGNORECASE)):
                         continue                        # a member another method sets: which runs first isn't known
                     disabled = bool(set_to) and set_to[-1].group(1).lower() == "true"
                     replaced = disabled and re.search(rf"(?<![\w.]){name}\s*=(?!=)", before[set_to[-1].end():], re.IGNORECASE)
@@ -573,6 +600,9 @@ class Linter:
                         risk = (f"{table} has CacheLookup {cache}, and the select is on a unique key: when the transaction has read "
                                 "the row for update before, the cache can answer, and then no lock is taken"
                                 + ("" if cache == "NotInTTS" else f" (seen with NotInTTS; {cache} wasn't tried)"))
+                    elif cache == "EntireTable":
+                        risk = (f"{table} has CacheLookup EntireTable: the whole table is cached, and whether the cache answers a "
+                                "select like this one, not on a unique key, wasn't tried, so take it as a precaution")
                     else:
                         risk = (f"{table} has CacheLookup {cache}. The cache is known to answer only a select on a unique key, and "
                                 "this doesn't look like one, so take it as a precaution")

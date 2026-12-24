@@ -69,6 +69,14 @@ class PropertyOrderTests(Checks):
         self.assertIn('<ElementPosition> comes after <Type>', self.lint('XPP022', 'AxForm', 'CTOAssets', control.format(kind + place))[0])
         self.assertIn('<Type> comes after <VerticalSpacing>', self.lint('XPP022', 'AxForm', 'CTOAssets', control.format(space + kind))[0])
 
+    def test_every_control_has_its_position_before_its_type(self):
+        placed = [kind for kind, pairs in linter.PROPERTY_ORDER.items() if any('ElementPosition' in pair for pair in pairs) and kind.startswith('AxForm')]
+        self.assertEqual(len(placed), 19, placed)
+        for kind in placed:
+            for first, second in (('Name', 'ElementPosition'), ('ElementPosition', 'Type'), ('FilterExpression', 'Type'), ('Type', 'VerticalSpacing')):
+                self.assertTrue(linter.comes_before(kind, first, second), f'{kind}: {first} before {second}')
+                self.assertFalse(linter.comes_before(kind, second, first), f'{kind}: {second} before {first}')
+
     def test_the_order_of_a_table(self):
         """Written out here, so that a swapped pair in the facts shows."""
         order = ('Name SourceCode DeveloperDocumentation FormRef Label SingularLabel TableGroup TitleField1 TitleField2 '
@@ -193,6 +201,24 @@ class LockReadTests(Checks):
         self.assertTrue(self.lint('XPP024', 'AxClass', 'CTOService', body))
         self.assertEqual(self.lint('XPP024', 'AxClass', 'CTOService', body.replace('</Methods>', init)), [])
 
+        # another method's own local of that name, or a cache that is switched on, says nothing about the member
+        for other in ('CTOWidget w; w.disableCache(true);', 'w.disableCache(false);'):
+            self.assertTrue(self.lint('XPP024', 'AxClass', 'CTOService', body.replace('</Methods>', init.replace('w.disableCache(true);', other))), other)
+
+    def test_declarations_after_a_macro_or_a_value(self):
+        for declaration in ('#OCCRetryCount\nCTOWidget w;', '#define.Max(5)\n  CTOWidget w;', '#OCCRetryCount;\nCTOWidget w;',
+                            'CTOWidget v = CTOWidget::find(1, 2), w;', 'CTOWidget v = a, u, w = CTOWidget::find([1, 2]);'):
+            found = self.locks('void run()\n{\n' + declaration + '\nselect pessimisticLock w;\n}')
+            self.assertEqual(len(found), 1, declaration)
+        self.table('CTOPlain', '')
+        self.assertEqual(self.locks('void run(CTOWidget _v = null, CTOPlain _w = null) { select pessimisticLock _w; }'), [])
+
+    def test_a_table_cached_whole(self):
+        self.table('CTOWidget', 'EntireTable')
+        found = self.locks('void run() { CTOWidget w; select pessimisticLock w where w.Colour == 1; }')
+        self.assertIn('the whole table is cached', found[0])
+        self.assertNotIn('answer only a select on a unique key', found[0])
+
     def test_the_closest_declaration_counts(self):
         self.table('CTOPlain', '')
         self.assertEqual(self.locks('void run() { CTOPlain w; select pessimisticLock w; }', 'public class CTOService { CTOWidget w; }'), [])
@@ -233,6 +259,11 @@ class LockReadTests(Checks):
                     + '</Fields></AxTableIndex>')
         write(self.folder / 'AxTable' / 'CTOWidget.xml', object_xml('AxTable', 'CTOWidget', '<CacheLookup>NotInTTS</CacheLookup><Indexes>'
               + index('CodeSiteIdx', ('Code', 'Site')) + index('ColourIdx', ('Colour',), '<AllowDuplicates>Yes</AllowDuplicates>') + '</Indexes>'))
+        self.table('CTOShared', 'NotInTTS')
+        write(self.folder / 'AxTable' / 'CTOShared.xml', object_xml('AxTable', 'CTOShared', '<CacheLookup>NotInTTS</CacheLookup><Indexes>'
+              + index('CodeIdx', ('dataAreaId', 'Code')) + '</Indexes>'))
+        self.assertIn('is on a unique key: when', self.locks('void run() { CTOShared w; select pessimisticLock w where w.Code == c; }')[0],
+                      'the company is always in the where clause')
         for where, unique in (('w.RecId == 1', True), ('w.Code == c && w.Site == s', True), ('s == w.site && w.Code == c && w.Qty > 0', True),
                               ('w.Code == c', False), ('w.Colour == c', False), ('w.RecId > 1', False), ('w.RecId == 1 || w.RecId == 2', False),
                               ('!(w.RecId == 1)', False)):

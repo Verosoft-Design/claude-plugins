@@ -176,6 +176,62 @@ class ModelVersionTests(TempTest):
         self.version('1.2.0.0')
         self.check(0, '1.0.0.0 to 1.2.0.0')
 
+    def test_a_change_that_landed_already(self):
+        """After a squash merge the base has this branch's content and its number, and more besides."""
+        write(self.entity, entity(fields=('CTOCode', 'CTOColour')))
+        self.version('1.1.0.0')
+        self.commit()
+        self.git('checkout', '-q', 'main')
+        self.git('checkout', 'work', '--', '.')
+        write(self.root / 'README.md', 'x')         # else it could be the very same commit
+        self.commit()
+        self.git('checkout', '-q', 'work')
+        self.check(0)
+        self.git('checkout', '-q', 'main')
+        write(self.folder / 'AxDataEntityView' / 'CTOOtherEntity.xml', entity('CTOOtherEntity'))
+        self.version('1.2.0.0')
+        self.commit()
+        self.git('checkout', '-q', 'work')
+        self.check(0)
+        write(self.entity, entity(fields=('CTOCode', 'CTOColour', 'CTOSize')))      # a branch stacked on it
+        self.check(1, 'main is already at 1.2.0.0')
+
+    def test_a_copied_package_is_a_new_model(self):
+        shutil.copytree(self.root / 'ContosoAssets', self.root / 'ContosoCopy')
+        self.version('2.0.0.0', pkg='ContosoCopy')
+        self.check(0, 'a new model, 2.0.0.0')
+        write(self.entity, entity(fields=('CTOCode', 'CTOColour')))
+        self.check(1, 'still 1.0.0.0', 'field CTOColour added')
+
+    def test_a_copy_under_a_new_name_is_a_new_model(self):
+        """It keeps the <Id>, but the first one is still there."""
+        path = self.root / 'ContosoAssets' / 'Descriptor' / 'Contoso Assets.xml'
+        write(path, path.read_text().replace('<Name>', '<Id>896000001</Id><Name>', 1))
+        self.commit()
+        self.git('branch', '-f', 'main', 'work')
+        folder = package(self.root / 'ContosoTwo', 'Contoso Two')
+        write(self.root / 'ContosoTwo' / 'Descriptor' / 'Contoso Two.xml', path.read_text().replace('<Name>Contoso Assets<', '<Name>Contoso Two<'))
+        write(folder / 'AxDataEntityView' / 'CTOTwoEntity.xml', entity('CTOTwoEntity'))
+        self.check(0, 'Contoso Two: a new model')
+
+    def test_a_model_renamed_in_its_descriptor(self):
+        """No <Id>, and the Descriptor file keeps its name: the path says that it's the same model."""
+        path = self.root / 'ContosoAssets' / 'Descriptor' / 'Contoso Assets.xml'
+        write(path, path.read_text().replace('<Name>Contoso Assets<', '<Name>Contoso Things<'))
+        folder = self.folder.rename(self.root / 'ContosoAssets' / 'Contoso Things')
+        self.check(0, 'Nothing published')
+        write(folder / 'AxDataEntityView' / 'CTOWidgetEntity.xml', entity(fields=('CTOCode', 'CTOColour')))
+        self.check(1, 'Contoso Things', 'still 1.0.0.0')
+
+    def test_a_repaired_version_with_nothing_published(self):
+        self.version('x')
+        self.commit()
+        self.git('branch', '-f', 'main', 'work')
+        self.version('1')
+        self.check(0, 'Nothing published')
+        write(self.entity, entity(fields=('CTOCode', 'CTOColour')))
+        self.check(2, "the version isn't four numbers")
+
     def test_a_renamed_descriptor_is_the_same_model(self):
         folder = self.root / 'ContosoAssets' / 'Descriptor'
         (folder / 'Contoso Assets.xml').rename(folder / 'Assets.xml')

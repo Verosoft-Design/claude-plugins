@@ -13,14 +13,17 @@ actions, and the operations of a service. Any of these added or removed needs a 
 <VersionMajor/Minor/Build/Revision> in the model's Descriptor: higher than at the merge base of
 --base and HEAD, and higher than at --base itself, so that two branches can't take one number.
 What counts as changed is measured from the merge base only, so work that landed on the base
-later isn't this branch's. Fetch first: a stale --base hides a number that is already taken.
+later isn't this branch's. The second comparison is left out when the files this branch changed
+already publish the same at --base, as after a squash merge. Fetch first: a stale --base hides a number that is already taken.
 
 A model is the same one after its Descriptor file, its package folder or the model itself is
-renamed (matched by name, then by the Descriptor's <Id>, then by the Descriptor's path). A model
-that was removed has no version left to raise: it is named, and isn't a failure.
+renamed (matched by name, then by the Descriptor's <Id>, then by the Descriptor's path), as long
+as the old one is gone: a copy beside it is a new model. A model that was removed has no version left to raise: it is named, and isn't a failure.
 
 Not seen: a change inside a field or an action (its type, its parameters, what it answers), field
 and entity extensions, Microsoft's packages, and a version number the code repeats somewhere else.
+A new model that took the name, the <Id> or the Descriptor path of one that was removed is taken
+for that model renamed, so it's asked for a higher version.
 
 Exit: 0 fine, 1 a version wasn't raised, 2 something couldn't be checked, an unexpected error
 included. When one model fails and another can't be checked, it's 1 and both are named.
@@ -170,13 +173,14 @@ class Snapshot:
 
     def same_model(self, model: Model, other: "Snapshot") -> Model | None:
         """This snapshot's counterpart of a model of the other one, renamed or not."""
-        here = self.at(model.folder) or next((m for m in self.models if m.name == model.name), None)
+        here = self.at(model.folder)
         if here:
             return here
-        # a renamed model: its old name must be gone on the other side, or it is a copy
-        still = {m.name for m in other.models}
-        gone = [m for m in self.models if m.name not in still]
-        return (next((m for m in gone if model.id and m.id == model.id), None)
+        # moved or renamed: the old one must be gone on the other side, or this is a copy
+        still = {m.folder for m in other.models}
+        gone = [m for m in self.models if m.folder not in still]
+        return (next((m for m in gone if m.name == model.name), None)
+                or next((m for m in gone if model.id and m.id == model.id), None)
                 or next((m for m in gone if m.path == model.path), None))
 
 
@@ -209,12 +213,14 @@ def check(start: Path, base: str) -> int:
 
     old: dict[PurePosixPath, set[str]] = defaultdict(set)       # model folder -> what it published
     new: dict[PurePosixPath, set[str]] = defaultdict(set)
+    touched: dict[PurePosixPath, list[PurePosixPath]] = defaultdict(list)       # model folder -> the files changed
     failed, unchecked = False, {}                               # model folder -> why it couldn't be checked
     for name in sorted(changed):
         path = PurePosixPath(name)
         if path.suffix.lower() != ".xml" or path.parent.name not in ("AxDataEntityView", "AxService"):
             continue
         folder = path.parent.parent
+        touched[folder].append(path)
         try:
             old[folder] |= published(then.read(path), then.where(path))
             new[folder] |= published(now.read(path), str(path))
@@ -222,15 +228,17 @@ def check(start: Path, base: str) -> int:
             unchecked.setdefault(folder, str(exc))
 
     counterpart: dict[PurePosixPath, Model | None] = {}         # current model folder -> the model it was
+    unsure: dict[PurePosixPath, str] = {}                       # why that isn't known: matters if something changed
     for model in now.models:
         try:
             was = counterpart[model.folder] = then.same_model(model, now)
         except CannotCheck as exc:
-            unchecked.setdefault(model.folder, str(exc))
+            unsure[model.folder] = str(exc)
             continue
         if was and was.folder != model.folder:                  # renamed: its old files are its own
             old[model.folder] |= old.pop(was.folder, set())
             new.pop(was.folder, None)
+            touched[model.folder] += touched.pop(was.folder, [])
             if was.folder in unchecked:
                 unchecked.setdefault(model.folder, unchecked.pop(was.folder))
 
@@ -244,7 +252,14 @@ def check(start: Path, base: str) -> int:
         try:
             model = now.at(folder)
             if model and not model.microsoft:
-                failed |= not check_model(model, counterpart[folder], tip.same_model(model, now), base, found)
+                if folder in unsure:
+                    raise CannotCheck(unsure[folder])
+                taken = tip.same_model(model, now)
+                if taken and model.version <= taken.version and tip is not then:
+                    there = set().union(*(published(tip.read(p), tip.where(p)) for p in touched[folder]))
+                    if there == new[folder]:
+                        taken = None                            # it landed there already
+                failed |= not check_model(model, counterpart[folder], taken, base, found)
                 said = True
             elif not model:
                 was = then.at(folder)

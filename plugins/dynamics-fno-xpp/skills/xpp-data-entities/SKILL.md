@@ -128,7 +128,7 @@ public List GetColorsByAvailability(boolean onlyAvailableVehicles) { ... }
   - check the caller's company and role, as every action does, and grant Invoke on the action in the privilege that reads the set (`xpp-security`).
 
   Keep the rows off SQL where you can: `xpp-performance` has the in-memory buffer.
-- Treat an action called on its own as an **outermost runner**: retry a duplicate key there, at transaction level 0, and keep the rethrow branch for `appl.ttsLevel() != 0` (`xpp-conventions-classes`, Transactions). Whether OData calls an action at level 0 isn't measured; with both branches the code is right either way. Inside a `$batch` changeset it isn't outermost: the changeset is all or nothing (section 9), so treat the action as running inside a transaction, and let the changeset fail as a whole.
+- Treat an action called on its own as an **outermost runner**: retry a duplicate key there, at transaction level 0 and only when nothing was committed since the action began (`xpp-custom-services` section 4), and keep the rethrow branch for `appl.ttsLevel() != 0` (`xpp-conventions-classes`, Transactions). Whether OData calls an action at level 0 isn't measured; with both branches the code is right either way. Inside a `$batch` changeset it isn't outermost: the changeset is all or nothing (section 9), so treat the action as running inside a transaction, and let the changeset fail as a whole.
 
 ## 6. What OData does on each call
 
@@ -182,7 +182,7 @@ Measured on 2026-12-10 on a 10.0.46 dev VM (platform 7.0.7778.29) against a cust
 - **PATCH answers 204 with no body**, also with `Prefer: return=representation`. Re-read the row when the caller needs it. A stale `If-Match` ETag is 412; PATCH and DELETE without `If-Match` also work.
 - **Strings longer than the field are cut silently** (201, value truncated). The value is cut when it's assigned, so X++ validation never sees the overflow: check lengths in the client or adapter before the write, or give the field more room than the contract allows and check the length in X++.
 - **The same goes for base64** in a string field: the file arrives cut, with a 201.
-- **A memo field (a string without a length) can be read and written whole, but not searched:** a filter with `*` or `ne` answers no rows and no error, and sorting on it gives a wrong order; `eq` with the full text works (observed on 10.0.49). Publish a second, read-only field with its first characters when clients search it.
+- **A memo field (a string without a length) can be read and written whole, but not searched:** a filter with `*` or `ne` answers no rows and no error; `eq` with the full text works (observed on 10.0.49). Publish a second, read-only field with its first characters when clients search it.
 - **Two writes of one row at the same moment:** one of them is 409 (observed on 10.0.49). Read the row again, then decide.
 - **No media streams:** `$metadata` has no entity type with `HasStream` and no `Edm.Stream` property. Attachments and pictures need a custom service (`xpp-custom-services`).
 - **`$expand` needs a field.** The relation it follows must be built on fields the entity publishes; add the key as a field of the entity when it's missing.
