@@ -46,6 +46,21 @@ breaks a build or the metadata reader before you ever reach Visual Studio:
                   a warning when the contract can't be read
   XPP021 warning  OData action ([SysODataAction] or [SysODataActionAttribute]) that isn't an action
                   of this entity in the API contract
+  XPP022 error    property with a value after one it must come before: files that F&O
+                  writes always have them in one order, and one that comes too late can be dropped
+                  without an error (seen on 10.0.46). Only for the
+                  115 element types whose order is in xpp_xml_facts.json, and not inside <SourceCode>.
+                  A late element that is empty loses nothing, so it isn't reported
+  XPP023 error    form method anywhere but in the four places below <SourceCode> where standard forms
+                  keep them: the platform doesn't read it, so it never runs
+  XPP024 warning  `select pessimisticLock` on a cached table without disableCache(true) on that buffer
+                  first: the cache may answer it, and then it takes no lock. Known of a select on a
+                  unique key; for any other the text says it's a precaution. A table that isn't on this
+                  disk gets the warning too. Silent when the buffer's type isn't declared in the same
+                  method, class or form. Not seen: locks taken through selectForUpdate,
+                  concurrencyModel, Query or SysDa, and a disableCache in a branch that doesn't run
+  XPP025 warning  Inserted or Updated data event handler on a table the project keeps set-based
+                  (setBasedTables in .fno-xpp.json; off until it lists one)
 
 FNO_XPP_LINT=0 disables the hook. FNO_XPP_PREFIX overrides the inferred object prefix.
 FNO_XPP_DENY_MICROSOFT_MAINTENANCE, FNO_XPP_DENY_PREFIXES and FNO_XPP_CONTRACT override
@@ -59,6 +74,7 @@ import os
 import re
 import sys
 import xml.etree.ElementTree as ET
+import xml.parsers.expat
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -72,6 +88,13 @@ CONTROL_TYPES = set(FACTS["formControlTypes"])
 PATTERNS = {k: set(v) for k, v in FACTS["formPatterns"].items()}
 BAD_COMMANDS = set(FACTS["knownInvalid"]["commands"])
 BAD_PATTERNS = set(FACTS["knownInvalid"]["formPatterns"])
+
+# element type -> its known neighbours, each pair (first, next) in the order the library reads them
+PROPERTY_ORDER = {kind: {pair for run in runs for pair in zip(run.split(), run.split()[1:])}
+                  for kind, runs in FACTS["propertyOrder"].items()}
+# where standard forms keep their methods
+FORM_METHOD_PLACES = {"SourceCode/" + place for place in (
+    "Methods", "DataSources/DataSource/Methods", "DataSources/DataSource/Fields/Field/Methods", "DataControls/Control/Methods")}
 
 XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 V6 = "Microsoft.Dynamics.AX.Metadata.V6"
@@ -107,6 +130,16 @@ KEYWORD_VAR_RE = re.compile(
     r"\b(?:int|int64|real|str|boolean|date|utcdatetime|container|anytype|var|guid|[A-Z][A-Za-z0-9_]*)\s+"
     r"((?i:" + "|".join(XPP_KEYWORDS) + r"))\s*[;=,)]"
 )
+LOCK_SELECT_RE = re.compile(r"\bselect\b([^;{]*)", re.IGNORECASE)
+SELECT_CLAUSE_RE = re.compile(r"\b(?:where|order|group|index)\b", re.IGNORECASE)
+SELECT_OPTIONS = {w for w in NOT_IDENTIFIER_CHECKED if w not in ("from", "new")} | {"firstonly", "firstonly1", "firstonly10", "firstonly100", "firstonly1000"}
+# `Type a, b;` at the start of a statement, a parameter or a class member; never after other words
+DECLARATION_RE = re.compile(r"(?:\A|(?<=[;{}(,\]:]))\s*(?:(?:private|protected|public|internal|static|readonly|const|final)\s+)*"
+                            r"([A-Za-z_]\w*)\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?=[;,)=])", re.IGNORECASE)
+MACRO_LINE_RE = re.compile(r"^[ \t]*#\w+(?:\.\w+)?(?:[ \t]*\([^\n)]*\))?[ \t]*;?", re.MULTILINE)     # a statement of its own
+NOT_A_TYPE_OR_NAME = {w.lower() for w in FACTS["xppReservedWords"]} | SELECT_OPTIONS | {"from", "delete", "this", "super", "var", "common"}
+DATA_EVENT_RE = re.compile(r"\bDataEventHandler(?:Attribute)?\s*\(\s*tableStr\s*\(\s*(\w+)\s*\)\s*,\s*"
+                           r"DataEventType\s*::\s*(Inserted|Updated)\b", re.IGNORECASE)
 SELECT_RE = re.compile(r"\bselect\b(.*?)(?:;|\{)", re.DOTALL | re.IGNORECASE)
 JOIN_SPLIT_RE = re.compile(r"\b(?:outer\s+|exists\s+|notexists\s+)?join\b", re.IGNORECASE)
 
@@ -196,6 +229,102 @@ def line_of(raw: str, needle: str, default: int = 1) -> int:
     return line_at(raw, pos) if pos >= 0 else default
 
 
+def comes_before(kind: str, first: str, second: str) -> bool:
+    """Whether the library reads `first` before `second` in an element of this type; False when unknown."""
+    todo, seen = [first], set()
+    while todo:
+        name = todo.pop()
+        for a, b in PROPERTY_ORDER.get(kind, ()):
+            if a == name and b not in seen:
+                if b == second:
+                    return True
+                seen.add(b)
+                todo.append(b)
+    return False
+
+
+def locked_reads(body: str) -> list[tuple[str, str]]:
+    """What a select reads under pessimisticLock, from the text between `select` and `;` or `{`:
+    each buffer with its own where clause."""
+    depth = 0
+    for i, c in enumerate(body):            # `(select … t).Field` ends at its own parenthesis
+        depth += {"(": 1, ")": -1}.get(c, 0)
+        if depth < 0:
+            body = body[:i]
+            break
+    out = []
+    for segment in JOIN_SPLIT_RE.split(body):
+        head = SELECT_CLAUSE_RE.split(segment, maxsplit=1)[0]
+        if not re.search(r"\bpessimisticlock\b", head, re.IGNORECASE):
+            continue
+        after_from = re.split(r"\bfrom\b", head, flags=re.IGNORECASE)
+        words = [w for w in re.findall(r"\w+", after_from[-1]) if w.lower() not in SELECT_OPTIONS]
+        where = re.split(r"\bwhere\b", segment, maxsplit=1, flags=re.IGNORECASE)
+        if words:
+            out.append((words[-1], where[1] if len(where) > 1 else ""))
+    return out
+
+
+def names_after_value(src: str, start: int) -> list[str]:
+    """`w` and `x` in `Type v = find(1, 2), w, x = y;`, from the `=` on. Parameters have their own types."""
+    if src[start : start + 1] != "=":
+        return []
+    depth, parts = 0, [""]
+    for c in src[start:]:
+        depth += (c in "([") - (c in ")]")
+        if depth < 0 or c in ";{}":
+            break
+        if c == "," and not depth:
+            parts.append("")
+        else:
+            parts[-1] += c
+    out = []
+    for part in parts[1:]:
+        m = re.fullmatch(r"\s*([A-Za-z_]\w*)\s*(?:=(?!=).*)?", part, re.DOTALL)
+        if not m:
+            break
+        out.append(m.group(1))
+    return out
+
+
+def declared_types(src: str) -> dict[str, str]:
+    """Variable name (lower case) -> type, from X++ declarations and parameters; the last one counts."""
+    out: dict[str, str] = {}
+    src = MACRO_LINE_RE.sub(";", src)
+    for m in DECLARATION_RE.finditer(src):
+        names = [n.lower() for n in re.split(r"\s*,\s*", m.group(2)) + names_after_value(src, m.end())]
+        if NOT_A_TYPE_OR_NAME.isdisjoint([m.group(1).lower(), *names]):
+            out.update(dict.fromkeys(names, m.group(1)))
+    return out
+
+
+def member_types(root: ET.Element) -> dict[str, str]:
+    """The same for what every method of the object sees: class members, a form's too, and the
+    buffers a form makes of its data sources."""
+    out: dict[str, str] = {}
+    for source in descendants(root, "AxFormDataSource"):
+        name, table = (child(source, n) for n in ("Name", "Table"))
+        if name is not None and table is not None and name.text and table.text:
+            out[name.text.strip().lower()] = table.text.strip()
+    declarations = descendants(root, "Declaration")
+    for method in descendants(root, "Method"):
+        name, source = child(method, "Name"), child(method, "Source")
+        if name is not None and source is not None and (name.text or "").strip().lower() == "classdeclaration":
+            declarations.append(source)
+    for el in declarations:
+        out |= declared_types(blank_xpp_comments(el.text or "", True))
+    return out
+
+
+def on_unique_key(where: str, buffer: str, keys: list[set[str]]) -> bool:
+    """Whether a where clause sets every field of one of the table's unique keys with `==`."""
+    if re.search(r"\|\||!\s*\(", where):
+        return False
+    field = rf"\b{re.escape(buffer)}\s*\.\s*(\w+)"
+    fixed = {f.lower() for pair in re.findall(rf"{field}\s*==|==\s*{field}", where, re.IGNORECASE) for f in pair if f}
+    return any(key <= fixed for key in [{"recid"}, *keys])
+
+
 class Linter:
     def __init__(self, path: Path, project_dir: Path | None):
         self.path = path
@@ -232,6 +361,7 @@ class Linter:
         settings = fno_config.load(self.path, self.project_dir)
         self.check_root(root, raw, ax_type, name)
         self.check_property_styles(meta)
+        self.check_elements(raw, ax_type)
         if ax_type in ("AxForm", "AxFormExtension"):
             self.check_form(meta)
         if ax_type == "AxEnum":
@@ -247,6 +377,9 @@ class Linter:
             for err in settings.errors:
                 self.add(1, "XPP000", "warning", f"repository settings: {err}")
             self.check_denied(raw, settings)
+            self.check_lock_reads(root, raw, model_folder)
+            if ax_type == "AxClass":
+                self.check_set_based_tables(raw, settings)
             if ax_type == "AxDataEntityView":
                 self.check_contract(root, raw, settings)
         return self.findings
@@ -280,6 +413,60 @@ class Linter:
                          f"<{prop}> takes lowercase true/false, not {value} ('Content cannot be converted to Boolean')")
             elif prop in YN_PROPS and value not in ("Yes", "No"):
                 self.add(line_at(meta, m.start()), "XPP006", "error", f"<{prop}> takes Yes/No, not {value}")
+
+    def check_elements(self, raw: str, ax_type: str) -> None:
+        """XPP022: a property after one it must come before. XPP023: a form method nobody reads."""
+        parser = xml.parsers.expat.ParserCreate()
+        stack: list[tuple[str, str, list[str]]] = []    # tag, element type, the properties so far
+        method: list = []                               # [path, line, name] of the misplaced form method being read
+        late: list = []                                 # [line, text] of a late element with nothing in it so far
+
+        def report_late() -> None:
+            if late:
+                self.add(late[0], "XPP022", "error", late[1])
+                late.clear()
+
+        def start(tag: str, attrs: dict) -> None:
+            report_late()                               # the element around this one: it isn't empty
+            tag = tag.split(":")[-1]
+            line = parser.CurrentLineNumber
+            tags = [t for t, _, _ in stack]
+            if ax_type == "AxForm" and tag == "Method" and tags[:1] == ["AxForm"]:    # not the compiler's XppMetadata
+                path = "/".join(tags[1:])
+                if path not in FORM_METHOD_PLACES:
+                    method[:] = [path, line, ""]
+            elif stack and "SourceCode" not in tags:
+                kind, before = stack[-1][1], stack[-1][2]
+                # a tag seen before is a list's next item, not a property
+                after = next((b for b in before if comes_before(kind, tag, b)), None) if tag not in before else None
+                if after:
+                    late[:] = [line, f"<{tag}> comes after <{after}> in {kind}: F&O's own files always have it before, "
+                                     f"and a property out of order can be dropped without an error. Move it before <{after}>"]
+                before.append(tag)
+            stack.append((tag, next((v for k, v in attrs.items() if k.endswith(":type")), tag), []))
+
+        def text(data: str) -> None:
+            if data.strip():
+                report_late()
+            if method and stack[-1][0] == "Name" and len(stack) > 1 and stack[-2][0] == "Method":
+                method[2] += data
+
+        def end(tag: str) -> None:
+            stack.pop()
+            late.clear()
+            if method and tag.split(":")[-1] == "Method":
+                self.add(method[1], "XPP023", "error",
+                         f"method {method[2].strip()} is in {method[0]}, which F&O doesn't read: it is dropped without a "
+                         "word and never runs. A form's methods go below <SourceCode>: its own in Methods, a data source's "
+                         "in DataSources/DataSource/Methods, a field's in DataSources/DataSource/Fields/Field/Methods "
+                         "(beside its <DataField>), a control's in DataControls/Control/Methods")
+                method.clear()
+
+        parser.StartElementHandler, parser.EndElementHandler, parser.CharacterDataHandler = start, end, text
+        try:
+            parser.Parse(raw.encode("utf-8"), True)
+        except xml.parsers.expat.ExpatError:
+            pass                                        # XPP001 has it
 
     def check_form(self, meta: str) -> None:
         for m in CONTROL_RE.finditer(meta):
@@ -359,7 +546,7 @@ class Linter:
         for el in root.iter():
             if local(el.tag) not in ("Source", "Declaration") or not el.text:
                 continue
-            src = blank_xpp_comments(el.text)
+            src = blank_xpp_comments(el.text, strings=True)
             start = raw.find(el.text[:60]) if el.text.strip() else -1
             base = line_at(raw, start) if start >= 0 else 1
             for m in KEYWORD_VAR_RE.finditer(src):
@@ -374,6 +561,79 @@ class Linter:
                         self.add(base + src.count("\n", 0, m.start()), "XPP018", "warning",
                                  "`order by`/`group by` must come before `where` in an X++ select ('join' expected)")
                         break
+
+    def check_lock_reads(self, root: ET.Element, raw: str, model_folder: Path) -> None:
+        """XPP024. The cache can answer `select pessimisticLock`, and then nothing is locked."""
+        sources = [el for el in descendants(root, "Source") if el.text]
+        if not any("pessimisticlock" in el.text.lower() for el in sources):
+            return
+        members = member_types(root)
+        code = {el: blank_xpp_comments(el.text, strings=True) for el in sources}
+        for el, src in code.items():
+            for m in LOCK_SELECT_RE.finditer(src):
+                for buffer, where in locked_reads(m.group(1)):
+                    before, name = src[: m.start()], re.escape(buffer)
+                    own = declared_types(before)
+                    table = own.get(buffer.lower()) or members.get(buffer.lower())
+                    if not table:
+                        continue                        # an inherited member, say: no guess at its table
+                    setting = rf"\b{name}\s*\.\s*disableCache\s*\(\s*(\w+)\s*\)"
+                    set_to = list(re.finditer(setting, before, re.IGNORECASE))
+                    if not set_to and buffer.lower() not in own and any(
+                            value.lower() != "false" for e, other in code.items() if e is not el
+                            and buffer.lower() not in declared_types(other)
+                            for value in re.findall(setting, other, re.IGNORECASE)):
+                        continue                        # a member another method sets: which runs first isn't known
+                    disabled = bool(set_to) and set_to[-1].group(1).lower() == "true"
+                    replaced = disabled and re.search(rf"(?<![\w.]){name}\s*=(?!=)", before[set_to[-1].end():], re.IGNORECASE)
+                    if disabled and not replaced:
+                        continue
+                    cache, keys = self.table_cache(table, model_folder)
+                    if cache == "None":
+                        continue
+                    why = (f"{buffer} is assigned after its disableCache(true), which drops the setting" if replaced
+                           else f"no {buffer}.disableCache(true) before this pessimisticLock select")
+                    if not cache:
+                        risk = (f"{table} isn't on this disk, so its CacheLookup is unknown. If it has one, and the select is on a "
+                                "unique key, the cache can answer it, and then no lock is taken")
+                    elif on_unique_key(where, buffer, keys):
+                        risk = (f"{table} has CacheLookup {cache}, and the select is on a unique key: when the transaction has read "
+                                "the row for update before, the cache can answer, and then no lock is taken"
+                                + ("" if cache == "NotInTTS" else f" (seen with NotInTTS; {cache} wasn't tried)"))
+                    elif cache == "EntireTable":
+                        risk = (f"{table} has CacheLookup EntireTable: the whole table is cached, and whether the cache answers a "
+                                "select like this one, not on a unique key, wasn't tried, so take it as a precaution")
+                    else:
+                        risk = (f"{table} has CacheLookup {cache}. The cache is known to answer only a select on a unique key, and "
+                                "this doesn't look like one, so take it as a precaution")
+                    start = raw.find(el.text[:60])
+                    self.add((line_at(raw, start) if start >= 0 else 1) + src.count("\n", 0, m.start()), "XPP024", "warning",
+                             f"{why}. {risk}. Call {buffer}.disableCache(true) right before the select")
+
+    @staticmethod
+    def table_cache(table: str, model_folder: Path) -> tuple[str, list[set[str]]]:
+        """A table's CacheLookup ('None' when it has none, '' when the table isn't on this disk) and
+        the fields of each of its unique indexes, in lower case. X++ names ignore case."""
+        packages = model_folder.parent.parent           # <packages>/<package>/<model>/AxTable
+        wanted = f"{table}.xml"
+        try:
+            folders = [model_folder / "AxTable", *packages.glob("*/*/AxTable")]
+            found = next((f / wanted for f in folders if (f / wanted).is_file()), None) or next(
+                (f / n for f in folders if f.is_dir() for n in os.listdir(f) if n.lower() == wanted.lower()), None)
+            if not found:
+                return "", []
+            root = ET.fromstring(found.read_text(encoding="utf-8-sig", errors="replace").encode("utf-8"))
+        except (OSError, ValueError, ET.ParseError):
+            return "", []
+
+        def value(el: ET.Element, name: str) -> str:
+            got = child(el, name)
+            return (got.text or "").strip() if got is not None else ""
+
+        # <AllowDuplicates> is only ever written as Yes: without it, the index is unique
+        keys = [{value(f, "DataField").lower() for f in descendants(index, "AxTableIndexField")} - {"dataareaid"}
+                for index in descendants(root, "AxTableIndex") if value(index, "AllowDuplicates") != "Yes"]
+        return value(root, "CacheLookup") or "None", [k for k in keys if k]
 
     # -- repository settings: deny-list and API contract ---------------------------------------
 
@@ -396,6 +656,19 @@ class Linter:
                  f"uses objects this repository doesn't allow: {shown} (prefixes "
                  f"{', '.join(settings.deny_prefixes)}, from {settings.deny_origin}). Build your own objects "
                  "instead of extending or referencing these; change the setting only if the decision changed")
+
+    def check_set_based_tables(self, raw: str, settings: "fno_config.Config") -> None:
+        """XPP025. A data event handler takes the set-based writes of its table away."""
+        listed = {t.lower() for t in settings.set_based_tables}
+        if not listed:
+            return
+        code = blank_comments(raw, strings=True)
+        for m in DATA_EVENT_RE.finditer(code):
+            if m.group(1).lower() in listed:
+                self.add(line_at(code, m.start()), "XPP025", "warning",
+                         f"{m.group(2)} handler on {m.group(1)}, which this project keeps set-based (setBasedTables in "
+                         f"{fno_config.CONFIG_NAME}): on tables with Inserted and Updated handlers every update_recordset "
+                         "ran row by row, also with skipDataMethods(true). Put the rule in the table's insert() or update(), or in a wrapper of them")
 
     def check_references(self, raw: str) -> None:
         """XPP019 on a Descriptor: a model reference that exists only to reach denied objects."""

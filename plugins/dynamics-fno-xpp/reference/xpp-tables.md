@@ -78,8 +78,8 @@ The lint checks part of this: a DeleteAction without `<Table>` (XPP011).
 <DeleteActions>
     <AxTableDeleteAction>
         <Name>TAGHealthDataSource</Name>
-        <Table>TAGHealthDataSource</Table>
         <DeleteAction>Cascade</DeleteAction>
+        <Table>TAGHealthDataSource</Table>
     </AxTableDeleteAction>
 </DeleteActions>
 ```

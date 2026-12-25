@@ -58,6 +58,13 @@ argument-hint: "[AL object, feature or folder to port]"
 | `Error`/`Message`/`Confirm` | `throw error("@…")`, `info`/`warning`; ask questions only in interactive code, never in services or batch | | |
 | `Commit` inside a process | `ttsbegin`/`ttscommit` around the unit of work; no commits inside loops | | business events send on commit |
 
+## Traps that carry over from AL
+
+- **A field rule must hold on every way in.** AL's `OnValidate` runs for a page and an API page alike. In F&O, a rule on the entity never runs for a person typing in the form, and a rule on the form never runs for OData. Keep it in the table's methods, and test each rule through both.
+- **An enum's first value is what a new row gets**, silently, when nobody sets the field. When AL had a blank first option, keep one, and refuse it where the field is required.
+- **A copied record brings its references along.** `buf2Buf` copies line references and old prices as `TransferFields` does: clear or recompute them. (Observed on 10.0.49.)
+- **Updating a row inside the code that is already updating it runs that code again.** Write a legacy or side record outside the method its own `update()` calls. (Observed on 10.0.49.)
+
 ## Order of work
 
 1. **Contract** from the BC app: entity sets, fields, keys, actions, the custom-service JSON, events. Save it where `.fno-xpp.json` points.

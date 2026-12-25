@@ -69,7 +69,7 @@ private static PurchId orderItem(VendAccount _vendor, ItemId _item, PurchQty _qu
 | on | Draft [Approval] | Request change puts it back to Draft, then it may need approval again [Approval] |
 
 - "A PO creates inventory transactions only when it reaches the Approved status." [Approval] Never write `DocumentState` yourself.
-- Confirm with `PurchFormLetter::construct(DocumentStatus::PurchaseOrder).update(purchTable, '', orderDate)`, where the date of today is `DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone())`. **Only a confirmed order can be received.** An approved one that isn't confirmed must be confirmed first; a Draft, In review or Rejected one is refused.
+- Confirm with `PurchFormLetter::construct(DocumentStatus::PurchaseOrder).update(purchTable, '', orderDate)`, where today is `DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone())`: the user's zone is UTC for a service account. **Only a confirmed order can be received.** An approved one that isn't confirmed must be confirmed first; a Draft, In review or Rejected one is refused.
 - Request change from code: select the order `forupdate` inside the transaction, then `VersioningPurchaseOrder::newPurchaseOrder(purchTable).createChangeRequest()`. A buffer read before `ttsbegin` fails with "Cannot edit a record in Purchase orders", and a test that runs in a rollback transaction doesn't show it.
 - On an approved or confirmed order under change management, `PurchLine.update` refuses every change: "Changes to the document are only allowed in state Draft". The quantity to receive now isn't a change to the order, and F&O's own context class saves it. It skips the line's business logic, so use it for that quantity and nothing else, and run the line's checks yourself:
 
@@ -134,6 +134,7 @@ private static VendPackingSlipJour receiveOrder(PurchId _orderId, PackingSlipId 
 - **Check that it posted.** The call can return without a receipt, for example when no line has a quantity to receive.
 - The product receipt number is required; it's "typically a reference to the packing slip". [Receipt] Take the client's number, else your number sequence.
 - **Answer a retry, don't refuse it.** The same number with the same lines and quantities returns the receipt that posted, as a success. The same number with other content is refused. An error for a receipt that did post makes someone receive the goods again under a new number. Two calls at the same moment both find nothing, so keep the number with the order in a table of yours with a **unique index**, written in the transaction that posts.
+- **Lock the order's lines before the order, when your save changes the lines too.** A receipt posting updates the lines first, then the order. A save of ours that locked the order first and then its lines deadlocked with it in 11 of 20 rounds; locking the lines, in line number order, and then the order gave none in 20, and the save waited instead (observed on a 10.0.49 UDE; other postings weren't tried). Take the locks with `disableCache(true)` (`xpp-conventions-classes`, Transactions). Retrying what still collides: `xpp-custom-services` section 4.
 - `PurchUpdate::ReceiveNow` reads the quantity to receive on **every** line. For each line that the caller left out, set 0 the same way (`setReceiveNow(lineId, 0)`, section 2), or you receive it too.
 - Post the receipt only. The invoice is a separate document with its own matching. [Matching]
 - A short delivery leaves a remainder that still expects goods. Clear it with the line's Deliver remainder when nothing more will come. [Approval]
@@ -177,6 +178,8 @@ private static void registerBatch(PurchLine _line, InventBatchId _batch, InventQ
     }
 }
 ```
+
+**The vendor's batch or serial number on a project order.** On a **project** order line, F&O can't receive the vendor's number when it has already numbered the line: the item's tracking number group (*Inventory management > Setup > Dimensions > Tracking number groups*) has *Purchase activation* on, and *Manual*, *Only for inventory transactions* and *On physical update* off. An ordinary stocked line takes it (observed on a 10.0.49 UDE). For items traced by the vendor's number, set *Manual*. Before posting, refuse only a project line that already has F&O's number and arrives under another one, and name the item and the group in the refusal.
 
 Read the ordered transaction again for each row, as the sample does: a registration splits it. Before the first row, check that the rows add up to the line's `InventReceivedNow`, and refuse them if they don't.
 
@@ -226,7 +229,8 @@ Observed on a 10.0.49 developer environment, inside a test's rollback transactio
 Use a requisition when someone asks and a buyer orders. With the purpose *Consumption*, the demand "is always fulfilled by a purchase order". [Requisitions]
 
 - Create it through the standard entities in X++ (`PurchaseRequisitionHeaderV2Entity`, `PurchaseRequisitionLineEntity`), so their defaults and checks apply. The preparer must be the session user's worker, or F&O refuses it: "Preparer on the purchase requisition must be current worker". Run it as that person (`xpp-workflow`, section 4), and refuse a user who isn't linked to a worker.
-- The purchasing policies check every line. F&O can refuse an item outside the catalog, or a vendor the policy doesn't allow. [Policies] Pass its message to the client.
+- The purchasing policies check every line. F&O can refuse an item outside the catalog, or a vendor the policy doesn't allow. [Policies] Its text can hide the reason: **"The product is no longer available" meant a purchasing policy**, a catalog rule or a category access rule, and named neither the item nor the rule (observed on 10.0.49). Check the policy for the requester before you create the line, and say which item it refuses and under which rule. Otherwise pass F&O's message to the client.
+- A line for a procurement category without an item needs a unit on a requisition; on a purchase order it doesn't (observed on 10.0.49).
 - Submit it through its workflow (`xpp-workflow`, section 3). When the submit is refused, delete the draft you just made.
 - **To take a requisition back, look at its status first.** A submitted one isn't deleted as it stands: recall it, wait until it reads Draft, then delete it.
 
@@ -259,7 +263,8 @@ F&O's own path starts from the project: Manage > Item task > Purchase order. [Pr
 - Set `ProjId` **on the order header before its first save**, with `modifiedField` and `initFromProjInvoiceTable()`. Later, and on a line of an order without a project, F&O refuses: "You cannot specify a project after the record has been saved".
 - Default the line in the form's order: from the order, from the item or category, then project, then activity, then project category if it's still empty. Call `modifiedField` after each one. Then `createLine` with its "init from order" and "init from item" switches off, or they write over the project's values.
 - Prove it with a test that makes one line in code and one the way the form does, and compares them **field by field**. "Line property must be filled in" and "Project category must be filled in" are what a missed step looks like.
-- The receipt and the invoice then post the project's cost. Don't post it from your own document as well.
+- F&O posts the project's cost itself, a stocked item's with the invoice. Don't post it from your own document as well.
+- **What a purchased, stocked item costs the project depends on its costing method** (observed on 10.0.49 UDEs, receipt at one price and invoice at another). The project's cost posts with the invoice. FIFO takes the invoice's cost. Moving average takes the item's average as the receipt left it (the item had no stock on hand before). Standard cost takes the standard, and the difference goes to the purchase price variance, not to the project. So a check that expects "project cost = invoice" is wrong for two of the three.
 
 ## 8. Inventory journals
 
@@ -278,13 +283,13 @@ F&O's own path starts from the project: Manage > Item task > Purchase order. [Pr
 
 ## 9. Units, item cost and price unit
 
-- A quantity is meaningless without its unit. Buy in the **purchase unit**, register and move in the **inventory unit**, and keep your own document's unit beside both. With a box of 12, a need for 12 each is one box; an order of 12 boxes is the usual bug. Convert with the item's own conversion, and compare only quantities in the same unit.
+- A quantity is meaningless without its unit. Buy in the **purchase unit**, register and move in the **inventory unit**, and keep your own document's unit beside both. With a box of 12, a need for 12 each is one box; an order of 12 boxes is the usual bug. Convert with the item's own conversion, and compare only quantities in the same unit. A unit that no longer exists converted one for one, with no error (observed on 10.0.49): check that the unit exists before you convert.
 - **A price is per price unit.** The unit cost is price ÷ price unit, divided once. Guard against a price unit of 0.
 - Take the item's cost for the **site** (and the variant, when variants have their own cost). With site costs, the item's general price can be 0 or wrong.
 - **Test with an item that has two site costs and a price per 100.** Any other fixture passes with the bug in.
 - A cost isn't final when the issue posts. It posts at the running average, else the default item cost [Running average], and inventory close or recalculation adjusts it later. [Close] Label it as an estimate, or read it again.
 - Use the item's default order settings for minimum, multiple and standard quantities; they can be specific to a site. [Order settings]
-- Product variants have **five** dimensions: configuration, size, color, style and version. [Dimensions] Code that carries four picks the wrong variant on an item with versions.
+- Product variants have **five** dimensions: configuration, size, color, style and version. [Dimensions] Code that carries four picks the wrong variant on an item with versions. A dimension whose configuration key is off reads blank, and a value sent for it fails later with "The combination: () is not valid for item …" (observed on 10.0.49): check the key first, and say that the dimension isn't in use.
 - A select with a field list fills only those fields: "All other fields have their default values". [Select] `RecId` is then 0, so `if (inventTableModule.RecId)` is false for a record that was found. Select `RecId` too.
 
 ## 10. Verify

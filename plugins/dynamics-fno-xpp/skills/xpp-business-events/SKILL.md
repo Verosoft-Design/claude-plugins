@@ -8,7 +8,7 @@ argument-hint: "[what happened] [who must hear about it]"
 
 Both are **signals**: something happened, go and act on it. Neither is a data export: "Don't consider business events as a mechanism for exporting data." [Overview]
 
-**Status:** the classes, the rules and the limits below come from Learn. The event paths themselves haven't been run by this plugin's authors on any environment; section 8 lists what to prove first. **The form of a business event that goes through Dataverse isn't documented**: capture one before you write code that reads it.
+**Status:** the classes, the rules and the limits below come from Learn. **Data events were measured** on one 10.0.49 developer environment with the Power Platform integration (2026-12-18), as far as an asynchronous Dataverse plug-in step; "measured" below means that run. The messages were read in the plug-in, not received by a webhook or a queue. **Business events haven't been run**, and their form through Dataverse isn't documented: capture one before you write code that reads it.
 
 **Prove events on a UDE, or set up the cloud-hosted VM first.** Cloud-hosted and on-premises environments "don't use Security Service", so the set-up ends in a 400 (`invalid_client`, "Expected aud …"). The page has the manual steps: an app registration, an application user and a script on the VM. [Cloud-hosted]
 
@@ -34,7 +34,7 @@ Both are **signals**: something happened, go and act on it. Neither is a data ex
 | --- | --- |
 | The client subscribes with `POST …/subscriptions` and answers a `validationToken` handshake, also on renewal | An administrator activates the event and assigns an **endpoint**; no handshake |
 | Expires after 3 days unless renewed | Stays active until deactivated |
-| `{ "value": [ { subscriptionId, clientState, resource, changeType, lastModifiedDateTime } ] }`; the client reads `resource` | **Business event that F&O sends itself:** the contract's fields plus `BusinessEventId`, `ControlNumber`, `EventId`, `EventTime`, `MajorVersion`, `MinorVersion`, all at the top level. **Business event through Dataverse:** not documented. Dataverse's body is a `RemoteExecutionContext` [DV webhooks], and Learn doesn't say where the contract sits in it: capture one (section 8, step 1). **Data event:** a `RemoteExecutionContext`, with the entity's fields in `Target` and `PreImage` of `InputParameters` |
+| `{ "value": [ { subscriptionId, clientState, resource, changeType, lastModifiedDateTime } ] }`; the client reads `resource` | **Business event that F&O sends itself:** the contract's fields plus `BusinessEventId`, `ControlNumber`, `EventId`, `EventTime`, `MajorVersion`, `MinorVersion`, all at the top level. **Business event through Dataverse:** not documented. Dataverse's body is a `RemoteExecutionContext` [DV webhooks], and Learn doesn't say where the contract sits in it: capture one (section 8, step 1). **Data event:** a `RemoteExecutionContext`, section 6, "What a data event's message holds" |
 | `changeType`: created, updated, deleted, or `collection` (more than 1,000 changes in 30 seconds) | one event per change; nothing is collected |
 | Several changes of one record within 30 seconds arrive as one notification | each change is its own event: the receiver collects them if the client expects that |
 | Retries for 36 hours, for 408, 429 and 5xx answers | section 5 |
@@ -153,6 +153,13 @@ ttscommit;
 - **Turn on change tracking for the entity.** Without it, "data events might not fire as expected". [Data events] SQL change tracking can watch the primary table only or the entire entity [SQL CT]; Learn doesn't say which of these decides when a data event fires, so change a joined table's field in the proof (section 8).
 - **A record your client sees can change without its root table changing** (a line, a side table, a joined description). List those cases. Either the client reads that set's own events, or the method that writes the side table sends a business event for the parent.
 - **Write order matters when your own handlers react too.** X++ handlers of a table's events (`onInserted`, `onUpdated`) run inside the write: write the standard record first, then read your side record again before you update it. (Observed on a 10.0.49 UDE, 2026-12-15: saving an order touched its side record through such a handler, and an update from the copy read before ended in an update conflict.)
+- **The person who saves waits for the events.** Active data events made a save through a custom service 110 % slower (median 326 ms against 155) and an OData update 46 % slower (429 against 294), about 130 ms for each changed row of a changeset (measured). Activate only the pairs of section 1 that a client uses.
+- **Bulk writes raise one event a row, and lose their speed.** An `update_recordset` of 1,000 rows raised 1,000 events and took 177 s; with the events off, 2.7 to 3.8 s; with `skipEvents(true)`, 0.06 s and no event. `doInsert`, `doUpdate` and `doDelete` raise none at all, so the client never hears of such a write. (Measured.)
+- **When that costs too much, keep a change log of your own** and let the client poll it: a table the write methods fill, read in the order of `SysRowVersion`. It cost 1 to 2 % a save with one log row, timed from outside (measured on 10.0.49); far more on bulk writes, so measure those. What it needs:
+  - the table property *Allow Row Version Change Tracking*, and the configuration key *Sql row version change tracking*, which is turned on in maintenance mode [Row version tracking];
+  - a row for every write. `doInsert`, `doUpdate`, `doDelete` and set-based writes that skip the methods pass by the log, so that code writes its log rows itself;
+  - read `MIN_ACTIVE_ROWVERSION()`, "the lowest active rowversion value" [Row version limit], in a statement of its own **before** you read the rows, and answer only rows below it. Otherwise a slower transaction commits a lower number after the client has passed it, and that change is lost. The value covers the whole database, so one long writing transaction, anyone's, holds the feed back;
+  - a client whose last mark is no longer in the log (after a clean-up or a database restore) starts again with a full read, and the answer tells it to. After a restore, the same number can belong to a different row, so the client sends the log row's own ID with its mark, and both must match (reasoned, not tested on a restored database).
 - **Volume:** the supported rate is 5,000 events in five minutes and 50,000 an hour, across all entities of the environment. Nothing throttles above it; the environment slows down. [Data events] Deactivate the events during a bulk load, then let the client read everything once (section 6, replay).
 
 ## 5. Activation, endpoints and delivery
@@ -176,6 +183,10 @@ ttscommit;
 - **Failed deliveries.** "The default value is 10." A message that is given back, or whose lock runs out, counts one. Over the limit it goes to the dead-letter queue: "This behavior can't be disabled", but the limit can be raised.
 - So the queue covers a receiver that is *down*. It doesn't cover a receiver that runs and fails (section 2, the relay).
 
+**Registering straight in Dataverse:** an asynchronous plug-in step on the event works, on the stage *PostOperation*: "The PreValidation and PreOperation execution stages and the Synchronous execution mode aren't currently supported for virtual entities." [DV events] Registering a webhook or a service endpoint on the same three messages was refused with a 400 (`0x80040265`, "Object reference not set to an instance of an object"; measured, cause unknown). Try your delivery path on the first day, before you build on it.
+
+**How late:** 200 saves gave 200 events. From the save to the start of the plug-in took 15.6 s (median), under 24.3 s for 95 %, 58.2 s at most; they arrive in groups, about every 10 s (measured). A screen that must react at once re-reads after its own write.
+
 Learn doesn't say how F&O's *Errors* tab and Dataverse's system jobs share the failures of a proxied event. Look in both when one is missing.
 
 ## 6. The signal a client can rely on
@@ -187,12 +198,32 @@ Write this down per event, in the contract, before any code:
 | **Which company?** | in the payload, always. The client's own company ID is mapped in the relay |
 | **Which record?** | the public ID clients already use, never a RecId, and not only a number someone can rename |
 | **What happened?** | created, updated, deleted, or the business action's name |
-| **Arrives twice?** | expect it. A business event has `ControlNumber` "to detect duplicate delivery"; it is unique, not sequential, and has gaps [Overview]. For a data event, the `RemoteExecutionContext` has `OperationId`, the ID of the Dataverse system job that sends it [DV context], so Dataverse's own retries should repeat it (not observed). Make the work safe to repeat all the same |
+| **Arrives twice?** | expect it. A business event has `ControlNumber` "to detect duplicate delivery"; it is unique, not sequential, and has gaps [Overview]. For a data event, the `RemoteExecutionContext` has `OperationId`, the ID of the Dataverse system job that sends it [DV context], so Dataverse's own retries should repeat it (not observed). 200 events had 200 different ones (measured); `CorrelationId` and `RequestId` aren't the event's ID. Make the work safe to repeat all the same |
 | **Arrives out of order?** | expect it: the order isn't guaranteed, for either kind [Overview] [Data events]. Treat the event as "go and look": **re-read the record and act on what it says now**. Never apply the payload over a newer state |
 | **The record is gone?** | a re-read gives 404. A delete must carry enough by itself: the ID and the company. An "updated" whose re-read is 404 is a delete you haven't heard about yet |
 | **Never arrives?** | an endpoint down, an expired secret, a deactivated event, a message in the dead-letter queue. **The batch service isn't running:** it has "dedicated batch threads to process business events" [Overview]. **The database was refreshed:** endpoints are removed, change tracking on entities is disabled and every batch job is on Withhold [Refresh], so create the endpoints, the change tracking and the activation again. For all of these, the client keeps a **sweep**: read what changed since its last mark (`systemModifiedAt ge <mark>`, de-duplicated; `systemModifiedAt` is a field you map on your entity from `ModifiedDateTime`, not a standard one; `xpp-data-entities` section 9). Deletes don't show in that read: compare IDs, or use row version change tracking |
 | **Replay?** | *Resend* covers a failed business event [Overview]. For a lost day, or a receiver that starts empty, use the sweep: there is no "send everything again" |
 | **The client's own write comes back?** | its update raises an event too. Compare the modification time or the values before acting, or two systems answer each other for ever |
+
+### What a data event's message holds
+
+Measured (see Status); Learn says little of it, and differs where marked.
+
+| You need | Where it is |
+| --- | --- |
+| what happened | `MessageName`: `OnExternalCreated`, `OnExternalUpdated` or `OnExternalDeleted` |
+| which entity | `PrimaryEntityName`: `mserp_` and the entity's name in lower case |
+| the row | `InputParameters` > `Target` > `Attributes`, each field as `mserp_<field>` in lower case. **`PreImage` was always null**, though Learn says that the fields are in "the Target and PreImage properties" [Data events]: don't build on it |
+| the record's ID | your public ID field in `Attributes`. Not `PrimaryEntityId` (all zeros), nor `Target.Id` (made from the table's number and the `RecId`) |
+| the company | `mserp_dataareaid`, in lower case. A step in Dataverse has no company setting: every company's changes arrive, so filter |
+| an enum | an `OptionSetValue`, 200,000,000 above F&O's number here. "Enum integer values in Dataverse aren't guaranteed to be stable between the systems. Therefore, you shouldn't rely on them" [Entity modeling]: read the record and take the symbol |
+| the time | nothing you can order by: `OperationCreatedOn` is the job's time, and a mapped modified time was in whole seconds, and **the previous save's** when X++ made the update |
+| who | `UserId` is a Dataverse user, not the F&O user who saved |
+
+- **Trust four things: the entity, the company, the ID and what happened. Read the record for the rest.** After an update made by X++, the message held the row as it was **before** the update; after an OData update, the new row.
+- `ChangedFields` doesn't say what changed: an OData update listed every field that isn't empty, and an update that changed nothing raised an event all the same.
+- **A delete's message carries the whole last row**, ID and company included, so the client needs nothing kept from before.
+- Standard code raises events too: a purchase order's approval by workflow raised an update 10 to 12 s after the approval.
 
 Role-based security for the catalog is off by default. Turned on, a user who subscribes from outside sees only the events given to their roles. [Overview]
 
@@ -222,7 +253,7 @@ Compare the contract's member names with the contract file as well. Learn names 
 
 **On an environment,** with a Service Bus queue the test owns, in this order. Use a UDE, or finish the cloud-hosted set-up first (above section 1). Activate the events, then **empty the queue**: the test message is in it.
 
-1. **Save one raw message of each kind: a business event, and a data event's create, update and delete.** Don't write the relay's parser before you have all four. Look for the company, the ID, where the business event's contract sits, and what a delete really carries;
+1. **Save one raw message of each kind, as your receiver gets it: a business event, and a data event's create, update and delete.** Don't write the relay's parser before you have all four. Compare the data events with section 6's table, make the update once through OData and once in X++, and find where the business event's contract sits;
 2. change only a field of a joined table, then only a computed column's source: is there an event?
 3. throw after `send()`: no message;
 4. deliver one message twice, and an old one after a newer one: the client's state stays right;
@@ -232,7 +263,7 @@ Compare the contract's member names with the contract file as well. Learn names 
 
 Say which of these you ran. The build and SysTest loops are in `xpp-feedback-loops`.
 
-## References (Microsoft Learn, read 2026-12-18)
+## References (Microsoft Learn, read 2026-12-18; those marked * read 2026-12-24)
 
 - [Overview] Business events overview: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/business-events/home-page
 - [Events dev] Business events developer documentation: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/business-events/business-events-dev-doc
@@ -248,6 +279,10 @@ Say which of these you ran. The build and SysTest loops are in `xpp-feedback-loo
 - [DV webhooks] Use webhooks to create external handlers for server events (Dataverse): https://learn.microsoft.com/power-apps/developer/data-platform/use-webhooks
 - [DV Service Bus] Azure Service Bus integration (Dataverse): https://learn.microsoft.com/power-apps/developer/data-platform/azure-integration
 - [DV context] RemoteExecutionContext class: https://learn.microsoft.com/dotnet/api/microsoft.xrm.sdk.remoteexecutioncontext
+- [DV events] * Subscribe to events in Dataverse (plug-in steps): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/business-events/how-to/how-to-dataverse-events
+- [Entity modeling] * Entity modeling for virtual entities (enums): https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/power-platform/entity-modeling
+- [Row version limit] * `MIN_ACTIVE_ROWVERSION` (Transact-SQL): https://learn.microsoft.com/sql/t-sql/functions/min-active-rowversion-transact-sql
+- [Row version tracking] * Row version change tracking for tables and data entities: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/rowversion-change-track
 - [Dead letter] Overview of Service Bus dead-letter queues: https://learn.microsoft.com/azure/service-bus-messaging/service-bus-dead-letter-queues
 - [Expiration] Azure Service Bus - Message expiration (Time to Live): https://learn.microsoft.com/azure/service-bus-messaging/message-expiration
 - [Scheduled] Message sequencing and timestamps (scheduled messages): https://learn.microsoft.com/azure/service-bus-messaging/message-sequencing

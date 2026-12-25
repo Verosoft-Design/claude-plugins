@@ -789,5 +789,431 @@
   "where",
   "while"
  ],
- "_sourceReservedWords": "X++ parser reserved words (XppParser.Keywords.KeywordHashSet, xppc 7.0.7996.33), as captured in d365fo-mcp-server src/knowledge/compilerFacts.generated.ts (MIT License, Copyright (c) 2026 dynamics365ninja), minus the exempted 'in'."
+ "_sourceReservedWords": "X++ parser reserved words (XppParser.Keywords.KeywordHashSet, xppc 7.0.7996.33), as captured in d365fo-mcp-server src/knowledge/compilerFacts.generated.ts (MIT License, Copyright (c) 2026 dynamics365ninja), minus the exempted 'in'.",
+ "_sourcePropertyOrder": "Order of the properties inside an element, for 115 element types: read from about 3,000 metadata files that Microsoft's metadata library (10.0.46) had read back without dropping a property, December 2026. ElementPosition, FilterExpression and VerticalSpacing on form controls come from 50 public form and form extension files, among them Microsoft's Fleet Management sample, in which no two contradict each other. Each text is a run of names in the order the library reads them; two names no run connects are not compared. Not a full schema.",
+ "propertyOrder": {
+  "Approve": [
+   "Name ActionMenuItem EventHandler"
+  ],
+  "AxClass": [
+   "Name SourceCode"
+  ],
+  "AxDataEntityView": [
+   "Name SourceCode DeveloperDocumentation FormRef Label DataManagementEnabled DataManagementStagingTable EntityCategory IsPublic IsReadOnly PrimaryCompanyContext PrimaryKey PublicCollectionName PublicEntityName DeleteActions FieldGroups Fields Keys Mappings Ranges Relations StateMachines ViewMetadata"
+  ],
+  "AxDataEntityViewKey": [
+   "Name Fields"
+  ],
+  "AxDataEntityViewMappedField": [
+   "Name AllowEdit AllowEditOnCreate Mandatory DataField DataSource",
+   "AllowEdit Label Mandatory",
+   "Name AccessModifier DataField"
+  ],
+  "AxDataEntityViewRelationConstraintField": [
+   "Name Field RelatedField"
+  ],
+  "AxDataEntityViewRelationForeignKey": [
+   "Name Cardinality RelatedDataEntity RelatedDataEntityCardinality RelatedDataEntityRole RelationshipType Role UseDefaultRoleNames Validate Constraints Key"
+  ],
+  "AxDataEntityViewUnmappedFieldDate": [
+   "Name AllowEdit Label ComputedFieldMethod ExtendedDataType IsComputedField"
+  ],
+  "AxDataEntityViewUnmappedFieldEnum": [
+   "Name AllowEdit Label ComputedFieldMethod EnumType",
+   "Label IsComputedField EnumType"
+  ],
+  "AxDataEntityViewUnmappedFieldGuid": [
+   "Name Label ComputedFieldMethod ExtendedDataType"
+  ],
+  "AxDataEntityViewUnmappedFieldInt": [
+   "Name AllowEdit Label ComputedFieldMethod ExtendedDataType IsComputedField"
+  ],
+  "AxDataEntityViewUnmappedFieldInt64": [
+   "Name AllowEdit Label ComputedFieldMethod",
+   "Label IsComputedField"
+  ],
+  "AxDataEntityViewUnmappedFieldReal": [
+   "Name AllowEdit Label ComputedFieldMethod ExtendedDataType IsComputedField"
+  ],
+  "AxDataEntityViewUnmappedFieldString": [
+   "Name AllowEdit Label ComputedFieldMethod ExtendedDataType IsComputedField StringSize"
+  ],
+  "AxDataEntityViewUnmappedFieldUtcDateTime": [
+   "Name AllowEdit Label ComputedFieldMethod ExtendedDataType IsComputedField"
+  ],
+  "AxEdtGuid": [
+   "Name HelpText Label ArrayElements Relations TableReferences"
+  ],
+  "AxEdtInt": [
+   "Name Label ArrayElements Relations TableReferences"
+  ],
+  "AxEdtInt64": [
+   "Name Extends HelpText Label ReferenceTable ArrayElements Relations TableReferences"
+  ],
+  "AxEdtReal": [
+   "Name Label ArrayElements Relations TableReferences NoOfDecimals"
+  ],
+  "AxEdtString": [
+   "Name Extends HelpText Label ArrayElements Relations TableReferences ChangeCase StringSize"
+  ],
+  "AxEdtTableReference": [
+   "RelatedField Table"
+  ],
+  "AxEdtUtcDateTime": [
+   "Name Label ArrayElements Relations TableReferences"
+  ],
+  "AxEnum": [
+   "Name Help Label UseEnumValue EnumValues"
+  ],
+  "AxEnumExtension": [
+   "Name EnumValues PropertyModifications ValueModifications"
+  ],
+  "AxEnumValue": [
+   "Name Label Value"
+  ],
+  "AxForm": [
+   "Name SourceCode DataSources Design Parts"
+  ],
+  "AxFormActionPaneControl": [
+   "Name AutoDeclaration Type FormControlExtension Controls AlignChild AlignChildren ArrangeMethod",
+   "Controls DataSource Style",
+   "AutoDeclaration ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxFormActionPaneTabControl": [
+   "Name Type FormControlExtension Controls Caption",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxFormButtonGroupControl": [
+   "Name Type WidthMode FormControlExtension Controls ArrangeMethod Style",
+   "Controls Caption",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing WidthMode"
+  ],
+  "AxFormCheckBoxControl": [
+   "Name AllowEdit Type FormControlExtension DataField DataSource",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxFormComboBoxControl": [
+   "Name AllowEdit Type FormControlExtension DataField DataSource Items",
+   "AllowEdit ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxFormCommandButtonControl": [
+   "Name AutoDeclaration Type Visible FormControlExtension Command NeedsRecord Text",
+   "Command DefaultButton",
+   "Command SaveRecord",
+   "AutoDeclaration ElementPosition FilterExpression Type",
+   "Type VerticalSpacing Visible"
+  ],
+  "AxFormContainerControl": [
+   "Name HeightMode Type WidthMode FormControlExtension Controls"
+  ],
+  "AxFormControl": [
+   "Name WidthMode FormControlExtension"
+  ],
+  "AxFormControlExtensionComponentComposite": [
+   "Name ExtensionComponents"
+  ],
+  "AxFormControlExtensionProperty": [
+   "Name Type TypeName Value"
+  ],
+  "AxFormDataSource": [
+   "Name Table Fields ReferencedDataSources JoinSource LinkType AllowCheck AllowCreate AllowDelete AllowEdit Index InsertIfEmpty DataSourceLinks DerivedDataSources",
+   "AllowEdit InsertAtEnd InsertIfEmpty"
+  ],
+  "AxFormDataSourceField": [
+   "AllowEdit DataField Mandatory"
+  ],
+  "AxFormDateControl": [
+   "Name AllowEdit Type FormControlExtension DataField DataSource Label",
+   "Name AutoDeclaration Type FormControlExtension DataMethod DataSource",
+   "AutoDeclaration ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxFormDateTimeControl": [
+   "Name AllowEdit Type FormControlExtension DataField DataSource Label",
+   "FormControlExtension DataMethod DataSource",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxFormGridControl": [
+   "Name AllowEdit AutoDeclaration Type WidthMode FormControlExtension Controls AlternateRowShading DataSource DefaultAction MultiSelect ShowRowLabels Style VisibleRows VisibleRowsMode",
+   "DataSource GridLinesStyle MultiSelect",
+   "DataSource HighlightActive MultiSelect",
+   "AutoDeclaration ElementPosition FilterExpression Type",
+   "Type VerticalSpacing WidthMode"
+  ],
+  "AxFormGroupControl": [
+   "Name ExtendedStyle Pattern PatternVersion Type Width WidthMode FormControlExtension Controls ArrangeMethod Breakable FrameType Style ViewEditMode",
+   "Name AutoDeclaration Type Visible FormControlExtension Controls DataGroup DataSource FrameType",
+   "Name Skip Type Visible FormControlExtension Controls RightMargin RightMarginMode FrameType",
+   "Name HeightMode Pattern PatternVersion Type Visible FormControlExtension Controls AllowUserSetup FrameType",
+   "Controls ColumnsMode FrameType",
+   "ArrangeMethod DataSource",
+   "Controls Caption",
+   "AutoDeclaration ElementPosition ExtendedStyle",
+   "ExtendedStyle FilterExpression HeightMode",
+   "Type VerticalSpacing Visible"
+  ],
+  "AxFormGuidControl": [
+   "Name AllowEdit Type FormControlExtension DataField DataSource"
+  ],
+  "AxFormInt64Control": [
+   "Name Type FormControlExtension DataField DataSource"
+  ],
+  "AxFormIntegerControl": [
+   "Name AllowEdit Type FormControlExtension DataField DataSource Label",
+   "FormControlExtension DataMethod DataSource",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxFormMenuFunctionButtonControl": [
+   "Name Type Visible FormControlExtension ButtonDisplay DataSource MenuItemName MenuItemType NeedsRecord Text",
+   "MenuItemName Style",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing Visible"
+  ],
+  "AxFormPartReference": [
+   "Name DataSource DataSourceRelation MenuItemName RunMode"
+  ],
+  "AxFormRealControl": [
+   "Name AllowEdit Type FormControlExtension DataField DataSource Label",
+   "FormControlExtension DataMethod DataSource",
+   "AllowEdit ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxFormReferenceGroupControl": [
+   "Name AllowEdit Type FormControlExtension Controls DataSource ReferenceField ReplacementFieldGroup",
+   "Name ElementPosition FilterExpression Type",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxFormReferencedDataSource": [
+   "Name Table Fields ReferencedDataSources JoinSource LinkType JoinRelation"
+  ],
+  "AxFormStaticTextControl": [
+   "Name AutoDeclaration HeightMode Type WidthMode FormControlExtension Style Text",
+   "Name Skip Type",
+   "AutoDeclaration ElementPosition FilterExpression HeightMode",
+   "Type VerticalSpacing WidthMode"
+  ],
+  "AxFormStringControl": [
+   "Name AllowEdit Skip Type WidthMode FormControlExtension CacheDataMethod DataMethod DataSource ShowLabel Style ViewEditMode",
+   "Name DataRelationPath Type WidthMode FormControlExtension DataField DataSource Label",
+   "Name AutoDeclaration Skip Type WidthMode FormControlExtension DataField DataSource LookupButton",
+   "AutoDeclaration ElementPosition FilterExpression Skip",
+   "Type VerticalSpacing WidthMode"
+  ],
+  "AxFormTabControl": [
+   "Name Height HeightMode Type FormControlExtension Controls ArrangeMethod Style",
+   "Name AutoDeclaration Type FormControlExtension Controls ShowTabs",
+   "Name ExtendedStyle Type",
+   "AutoDeclaration ElementPosition FilterExpression HeightMode",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxFormTabPageControl": [
+   "Name AutoDeclaration Pattern PatternVersion Type WidthMode FormControlExtension Controls ArrangeMethod Caption DataSource FastTabExpanded",
+   "Name ExtendedStyle Pattern PatternVersion Type WidthMode FormControlExtension Controls ColumnsMode Caption Scrollbars",
+   "Name HeightMode Pattern PatternVersion Type WidthMode FormControlExtension Controls HideIfEmpty Caption",
+   "Controls PanelStyle Style",
+   "AutoDeclaration ElementPosition FilterExpression HeightMode",
+   "Type VerticalSpacing WidthMode"
+  ],
+  "AxFormTimeControl": [
+   "Name Type FormControlExtension DataField DataSource"
+  ],
+  "AxFormTreeControl": [
+   "Name AutoDeclaration HeightMode Type FormControlExtension",
+   "AutoDeclaration ElementPosition FilterExpression HeightMode",
+   "Type VerticalSpacing FormControlExtension"
+  ],
+  "AxMenu": [
+   "Name Label Elements"
+  ],
+  "AxMenuElementMenuItem": [
+   "Name MenuItemName MenuItemType"
+  ],
+  "AxMenuElementMenuReference": [
+   "Name MenuName"
+  ],
+  "AxMenuElementSubMenu": [
+   "Name Label Elements"
+  ],
+  "AxMenuElementTile": [
+   "Name Tile"
+  ],
+  "AxMenuExtension": [
+   "Name Customizations Elements MenuElementModifications PropertyModifications"
+  ],
+  "AxMenuItemAction": [
+   "Name HelpText Label Object ObjectType Parameters"
+  ],
+  "AxMenuItemDisplay": [
+   "Name HelpText Label Object Query"
+  ],
+  "AxQuerySimple": [
+   "Name SourceCode Description Title DataSources"
+  ],
+  "AxQuerySimpleDataSourceField": [
+   "Name Field"
+  ],
+  "AxQuerySimpleDataSourceRange": [
+   "Name Field Status Value"
+  ],
+  "AxQuerySimpleDataSourceRelation": [
+   "Name Field JoinDataSource RelatedField"
+  ],
+  "AxQuerySimpleEmbeddedDataSource": [
+   "Name DynamicFields IsReadOnly Table DataSources DerivedDataSources Fields Ranges JoinMode Relations"
+  ],
+  "AxQuerySimpleGroupByField": [
+   "Name DataSource Field"
+  ],
+  "AxQuerySimpleRootDataSource": [
+   "Name DynamicFields Table DataSources DerivedDataSources Fields Ranges GroupBy Having OrderBy"
+  ],
+  "AxSecurityDataEntityMethodPermission": [
+   "Grant Name"
+  ],
+  "AxSecurityDataEntityPermission": [
+   "Grant IntegrationMode Name Fields Methods"
+  ],
+  "AxSecurityDuty": [
+   "Name Description Label Privileges"
+  ],
+  "AxSecurityEntryPointReference": [
+   "Name Grant ObjectChildName ObjectName ObjectType Forms"
+  ],
+  "AxSecurityPrivilege": [
+   "Name Label DataEntityPermissions DirectAccessPermissions EntryPoints FormControlOverrides"
+  ],
+  "AxSecurityRole": [
+   "Name Description Label DirectAccessPermissions Duties Privileges SubRoles"
+  ],
+  "AxService": [
+   "Name Class ExternalName ServiceOperations"
+  ],
+  "AxServiceGroup": [
+   "Name Services"
+  ],
+  "AxServiceGroupService": [
+   "Name Service"
+  ],
+  "AxServiceOperation": [
+   "Name Method"
+  ],
+  "AxTable": [
+   "Name SourceCode DeveloperDocumentation FormRef Label SingularLabel TableGroup TitleField1 TitleField2 AllowRowVersionChangeTracking CacheLookup ClusteredIndex CreatedBy CreatedDateTime ModifiedBy ModifiedDateTime PrimaryIndex ReplacementKey SaveDataPerCompany DeleteActions FieldGroups Fields FullTextIndexes Indexes Mappings Relations StateMachines",
+   "ReplacementKey TableType DeleteActions"
+  ],
+  "AxTableDeleteAction": [
+   "Name DeleteAction Relation Table"
+  ],
+  "AxTableFieldContainer": [
+   "Name AssetClassification ExtendedDataType HelpText Label Visible"
+  ],
+  "AxTableFieldDate": [
+   "Name AllowEdit AssetClassification ExtendedDataType HelpText Label"
+  ],
+  "AxTableFieldEnum": [
+   "Name AllowEdit AllowEditOnCreate AssetClassification ExtendedDataType HelpText Label Mandatory EnumType"
+  ],
+  "AxTableFieldGroup": [
+   "Name AutoPopulate Fields",
+   "Name Label Fields"
+  ],
+  "AxTableFieldGuid": [
+   "Name AllowEdit AllowEditOnCreate AssetClassification ExtendedDataType HelpText Label Visible"
+  ],
+  "AxTableFieldInt": [
+   "Name AllowEdit AllowEditOnCreate AssetClassification ExtendedDataType HelpText Label Mandatory",
+   "Label Visible"
+  ],
+  "AxTableFieldInt64": [
+   "Name AllowEdit AllowEditOnCreate AssetClassification ExtendedDataType HelpText Label Mandatory",
+   "Label Visible"
+  ],
+  "AxTableFieldReal": [
+   "Name AllowEdit AllowEditOnCreate AssetClassification ExtendedDataType HelpText Label"
+  ],
+  "AxTableFieldString": [
+   "Name AllowEdit AllowEditOnCreate AssetClassification ExtendedDataType HelpText IgnoreEDTRelation Label Mandatory",
+   "Label Visible"
+  ],
+  "AxTableFieldTime": [
+   "Name AssetClassification ExtendedDataType Label"
+  ],
+  "AxTableFieldUtcDateTime": [
+   "Name AllowEdit AllowEditOnCreate AssetClassification ExtendedDataType HelpText Label"
+  ],
+  "AxTableIndex": [
+   "Name AllowDuplicates Fields",
+   "Name AlternateKey Fields"
+  ],
+  "AxTableRelation": [
+   "Name Cardinality RelatedTable RelatedTableCardinality RelationshipType Validate Constraints"
+  ],
+  "AxTableRelationConstraintField": [
+   "Name Field RelatedField"
+  ],
+  "AxTableRelationConstraintFixed": [
+   "Name Field ValueStr"
+  ],
+  "AxTableRelationConstraintRelatedFixed": [
+   "Name RelatedField ValueStr"
+  ],
+  "AxTableRelationForeignKey": [
+   "Name Cardinality RelatedTable RelatedTableCardinality RelationshipType Validate Constraints Index"
+  ],
+  "AxTile": [
+   "Name Label MenuItemName NormalImage Size TileDisplay",
+   "MenuItemName Query Size Type"
+  ],
+  "AxView": [
+   "Name SourceCode DeveloperDocumentation Label TitleField1 TitleField2 FieldGroups Fields Indexes Mappings Relations StateMachines ViewMetadata"
+  ],
+  "AxViewFieldBound": [
+   "Name Aggregation DataField DataSource",
+   "Name Label DataField"
+  ],
+  "AxViewFieldComputedEnum": [
+   "Name Label ViewMethod EnumType"
+  ],
+  "AxWorkflowApproval": [
+   "Name CanceledEventHandler DelegateMenuItem Document DocumentMenuItem DocumentPreviewFieldGroup HelpText Label StartedEventHandler WorkItemsCreatedEventHandler Approve Deny Reject RequestChange"
+  ],
+  "AxWorkflowCategory": [
+   "Name Label Module"
+  ],
+  "AxWorkflowElementReference": [
+   "Name ElementName"
+  ],
+  "AxWorkflowTemplate": [
+   "Name CancelMenuItem CanceledEventHandler Category CompletedEventHandler Document DocumentMenuItem HelpText Label StartedEventHandler SubmitToWorkflowMenuItem LineItemWorkflows SupportedElements"
+  ],
+  "Deny": [
+   "Name ActionMenuItem EventHandler Type"
+  ],
+  "Design": [
+   "Caption DataSource HideIfEmpty Pattern PatternVersion ShowDeleteButton ShowNewButton Style TitleDataSource WorkflowDataSource WorkflowEnabled WorkflowType Controls",
+   "Caption DialogSize Pattern PatternVersion ShowDeleteButton ShowNewButton Style ViewEditMode Controls"
+  ],
+  "FormControlExtension": [
+   "Name ExtensionComponents ExtensionProperties"
+  ],
+  "Grant": [
+   "Correct Create Delete Read Update"
+  ],
+  "Reject": [
+   "Name Enabled Type"
+  ],
+  "RequestChange": [
+   "Name Enabled Type"
+  ],
+  "ViewMetadata": [
+   "Name SourceCode DataSources"
+  ]
+ }
 }

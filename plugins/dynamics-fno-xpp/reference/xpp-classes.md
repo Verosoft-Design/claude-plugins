@@ -160,8 +160,8 @@ final class TAGEntAssetWorkOrderTable_Extension
             return;
         }
         
-        // Use same date calculation as Microsoft
-        referenceDate = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+        // A due date is the company's day, not the user's
+        referenceDate = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
         
         // Prepopulate custom fields
         if (controls.TAGDueByLeadTime != 0)

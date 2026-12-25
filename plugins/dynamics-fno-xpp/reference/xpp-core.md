@@ -94,7 +94,7 @@ If you edit forms in XML: start minimal, build after each step, and validate.
 ## XML editing rules
 
 1. Keep the XML valid: well-formed, correct encoding (XPP001).
-2. Preserve the existing node order.
+2. Preserve the existing node order: a property that comes too late can be dropped with no error (lint XPP022).
 3. **Minimise diffs:** add only the nodes you need; don't reformat the file.
 4. Put X++ source in CDATA blocks, written `<![CDATA[ ... ]]>` (XPP002).
 5. **Property values: use what the property takes.** **Checked 2026-10-29:** the old rule said "lowercase true/false, never Yes/No". That holds for a few properties only. Across 143,603 standard files, 30 properties only ever take lowercase `true`/`false` (`IsExtensible`, `AllowBlank`, `Nullable`, `UserDefined`, `IsEncrypted`, …). 137 only ever take `Yes`/`No` (`AllowEdit`, `Mandatory`, `InsertIfEmpty`, `AutoDeclaration`, `AlternateKey`, `AllowDuplicates`, `NeedsRecord`, …). Copy the style of a standard object, or let the lint tell you (XPP006).

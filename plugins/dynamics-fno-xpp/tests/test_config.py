@@ -44,6 +44,17 @@ class ConfigTests(TempTest):
         cfg = config.load(self.root / 'a' / 'b.xml')
         self.assertEqual((cfg.deny_prefixes, cfg.deny_modules), (['Foo'], []))
 
+    def test_set_based_tables(self):
+        self.assertEqual(config.load(self.root / 'a' / 'b.xml').set_based_tables, [])
+        write(self.root / '.fno-xpp.json', json.dumps({'setBasedTables': ['CTOWidgetLedger', ' CTOLog ', '']}))
+        cfg = config.load(self.root / 'a' / 'b.xml')
+        self.assertEqual((cfg.set_based_tables, cfg.errors), (['CTOWidgetLedger', 'CTOLog'], []))
+        for value in ('CTOLog', True, [1], None):
+            with self.subTest(value=value):
+                write(self.root / '.fno-xpp.json', json.dumps({'setBasedTables': value}))
+                cfg = config.load(self.root / 'a' / 'b.xml')
+                self.assertTrue(any('setBasedTables must be a list of table names' in e for e in cfg.errors), cfg.errors)
+
     def test_option_must_be_a_boolean(self):
         for value in ('yes', 1, None, []):
             with self.subTest(value=value):
@@ -161,7 +172,7 @@ class ConfigTests(TempTest):
         start = doc.index('{', doc.index('.fno-xpp.json'))
         end = doc.index('}', start) + 1
         data = json.loads(doc[start:end])
-        self.assertEqual(sorted(data), ['contract', 'contractPrefix', 'denyMicrosoftMaintenance', 'denyPrefixes'])
+        self.assertEqual(sorted(data), ['contract', 'contractPrefix', 'denyMicrosoftMaintenance', 'denyPrefixes', 'setBasedTables'])
 
     def test_empty_list_disables(self):
         write(self.root / '.fno-xpp.json', json.dumps({'denyPrefixes': []}))

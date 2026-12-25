@@ -1,6 +1,6 @@
 # X++ review content
 
-The F&O counterpart of the BCQuality content in `business-central-al`: knowledge articles grouped by review domain, which the `xpp-review` skill reads. **Status (0.7.0): 45 articles in 8 domains: 31 in `microsoft/` (every `BPCheck*` rule of the Customization Analysis Report and all 21 AppChecker rules, plus Learn's saved views guidance, paraphrased with a `## Source` section), 11 in `community/` and 3 in `custom/`.**
+The F&O counterpart of the BCQuality content in `business-central-al`: knowledge articles grouped by review domain, which the `xpp-review` skill reads. **Status (0.8.0): 47 articles in 8 domains: 31 in `microsoft/` (every `BPCheck*` rule of the Customization Analysis Report and all 21 AppChecker rules, plus Learn's saved views guidance, paraphrased with a `## Source` section), 13 in `community/` and 3 in `custom/`.**
 
 ## Layout (BCQuality's, unchanged)
 
@@ -30,7 +30,7 @@ application-area: [all]
 
 The body is a `# Title`, then `## Description`, `## Best Practice` and `## Anti Pattern`, and in `microsoft/` a `## Source` section with the page or file, its date or commit and its licence. It has no fenced code and stays under 100 lines.
 
-To check an article, copy the tree and rename `fno-version` to `bc-version`, then run `business-central-al`'s `scripts/validate-bcquality-frontmatter.py --root <copy>` (rules R01–R29). All 45 articles pass with 0 errors and 0 warnings (2026-12-18). The validator accepts only `[all]` or a range of integers, so an article states the F&O version it was checked on in its text.
+To check an article, copy the tree and rename `fno-version` to `bc-version`, then run `business-central-al`'s `scripts/validate-bcquality-frontmatter.py --root <copy>` (rules R01–R29). All 47 articles pass with 0 errors and 0 warnings (2026-12-24). The validator accepts only `[all]` or a range of integers, so an article states the F&O version it was checked on in its text.
 
 ## Domains
 

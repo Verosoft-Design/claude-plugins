@@ -276,15 +276,16 @@ BC approval workflows become F&O workflow types. Map: BC document status (Open, 
 
 ## 7. Verify
 
-- The **Workflow message processing** batch job is running in the environment, or nothing progresses. Learn suggests you mark it as critical, so its failures are watched [Critical job]. A copied database has it on **Withhold**, like all its jobs. [Refresh] Set it back with the batch OData action `SetBatchJobToWaiting`. [Batch API]
+- The **Workflow message processing** batch job is running in the environment, or nothing progresses. Learn suggests you mark it as critical, so its failures are watched [Critical job]. A copied database has it on **Withhold**, like all its jobs. [Refresh] Set it back with the batch OData action `SetBatchJobToWaiting`. [Batch API] It is bound to the set, with the job in the body: `POST /data/BatchJobs/Microsoft.Dynamics.DataEntities.SetBatchJobToWaiting` with `{"batchJobId": <RecId>}`; on one job's key it is a 404 (observed on 10.0.49). Check this first when every approval test fails in a new environment.
 - SysTest for the event handlers' status transitions (call the handler methods directly). Make those handlers safe to run twice: the recovery model is "to fix the problem and resume the workflow". [Architecture]
 - SysTest for the whole path, on an environment whose batch server runs (observed on a 10.0.49 UDE, 2026-12-16):
   - `TestTransactionMode::None`: the batch job is another session and sees only committed data (`xpp-write-test`).
   - Check first that a batch task of `SysWorkflowMessageQueueManager` is Waiting, Ready, Executing or Scheduled, and say so if not. Don't run the queue manager in the test's own session.
-  - Wait with a limit: a pause of 5 seconds, 180 seconds at most for each step. Put the workflow's tracking rows in the failure message.
+  - Wait with a limit: a pause of 5 seconds, 180 seconds at most for each step. Count the wait from the job's next run, not from the submit. Put the workflow's tracking rows in the failure message: `WorkflowTrackingCommentTable.TrackingMessage` has the reason of a fault.
   - Test users need a domain, an account type, a language and a SID, or `runAs` opens no session for them.
   - In `tearDown`, recall the workflow, then delete the document (a requisition once it reads Draft).
-- "Cannot create a record in Alerts - event inbox data (EventInboxData)" came from demo data: rows already stood at numbers the sequence was about to hand out. It isn't your code. (Observed on a 10.0.49 UDE, 2026-12-16.)
+- "Cannot create a record in Alerts - event inbox data (EventInboxData)" came from demo data: rows already stood at numbers the sequence was about to hand out. It isn't your code. Each fault uses up one number, so recall and submit again: the next one can pass, or meet the next old row. (Observed on a 10.0.49 UDE, 2026-12-16 and 22.)
+- A rejected document goes back to its submitter, who needs a role that opens it. Without one, the **approver's** Reject or Request change fails with "Work item could not be created. Insufficient security permissions" (observed on a purchase order, 10.0.49).
 - In the UI loop: configure a one-step approval, submit, approve as a second user, check the status and the workflow history. The UI loop is verified on a 10.0.46 dev VM (`xpp-ui-test`); this workflow check hasn't been run.
 
 ## Common mistakes

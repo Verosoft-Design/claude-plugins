@@ -27,8 +27,8 @@ Ported from TAG's Cursor rule `fno-enums.mdc` (January 2026). Notes marked **Che
 <!-- CORRECT -->
 <AxEnumValue>
     <Name>Open</Name>
-    <Value>1</Value>  <!-- Correct tag -->
     <Label>@TAGLabels:Open</Label>
+    <Value>1</Value>  <!-- Correct tag, after Label -->
 </AxEnumValue>
 ```
 

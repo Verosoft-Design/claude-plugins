@@ -51,7 +51,7 @@ class TAGWorkOrderDefaultsTest extends SysTestCase
   - `None`: "Only use for debugging. Provides no isolation." Nothing is rolled back.
 
   Put the level-0 tests in a class with `[SysTestTransaction(TestTransactionMode::None)]`, give them their own test data (codes only the test uses), and delete what they write in `setUp` and `tearDown`. A product model's level-0 tests ran that way on a 10.0.46 dev environment (observed). For "refused with your message" alone, `parmExceptionExpected` works in a default test, but the test method ends at the exception, so "nothing written" can't be asserted after it there.
-- **Date the code from the session date, so a test can set it.** A test that needs "today" to be a given day sets it with `systemDateSet(<date>)` in `setUp` and puts it back in `tearDown`. Code under test must read it with `DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone())` (or `systemDateGet()`). `DateTimeUtil::getToday(<zone>)` ignores `systemDateSet` and keeps the real date (observed in a product's tests on a 10.0.46 dev environment), so a test of code that reads it passes or fails with the calendar. Learn: `systemDateGet` returns the session date if one is set, otherwise the system date, which `systemDateSet` changes; it doesn't say which `DateTimeUtil` methods follow it [Learn dates]. Read business dates through one helper, so a test controls them all.
+- **Date the code from the session date, so a test can set it.** A test that needs "today" to be a given day sets it with `systemDateSet(<date>)` in `setUp` and puts it back in `tearDown`. Code under test must read it with `DateTimeUtil::getSystemDate(<zone>)` (or `systemDateGet()`), with the company's zone for a business date (`xpp-conventions-classes`, Dates). `DateTimeUtil::getToday(<zone>)` ignores `systemDateSet` and keeps the real date (observed in a product's tests on a 10.0.46 dev environment), so a test of code that reads it passes or fails with the calendar. Learn: `systemDateGet` returns the session date if one is set, otherwise the system date, which `systemDateSet` changes; it doesn't say which `DateTimeUtil` methods follow it [Learn dates]. Read business dates through one helper, so a test controls them all.
 - **A concurrency test waits for the other session, never for a fixed moment.** To test what happens while another session holds a row (an update conflict, a wait, a refusal), start the other session (`runAsync`, in a `TestTransactionMode::None` class, since it needs committed rows), then poll until it holds the row before you act: a read that skips locked rows doesn't find it.
 
   ```xpp
@@ -61,6 +61,7 @@ class TAGWorkOrderDefaultsTest extends SysTestCase
       utcdatetime giveUpAt = DateTimeUtil::addSeconds(DateTimeUtil::utcNow(), _seconds);
       MyTable row;
 
+      row.disableCache(true);                 // a cached answer takes no lock and skips none
       do
       {
           ttsbegin;                           // our own lock ends with this transaction
@@ -88,6 +89,7 @@ class TAGWorkOrderDefaultsTest extends SysTestCase
 - **Dates meet calendars and closed periods.** F&O moves a planned order's date off a closed calendar day: a due date 30 days out fell on a Saturday and came back as the Friday before (observed on a 10.0.49 UDE, 2026-12-17). Pick a day that the calendar has open, or assert against the calendar. Pick posting dates in an open fiscal period, read from the ledger and not written in the test.
 - **Put parameters back before you delete fixtures**, or a failing delete leaves the company with the test's settings. Do it in `tearDown`, and again in `setUp` from known values, since a run that was cut off never reached `tearDown`.
 - **Wait for another process with a limit**: a poll of a few seconds and a deadline for each step, and the process's state in the failure message.
+- **Two sessions in one test need a real wait.** Prove that the second one waits (its time) and that it then sees the first one's write; "both finished" also passes when no lock was taken (`xpp-conventions-classes`, lock reads).
 - **X++ compares strings without case.** `==` finds "abc" equal to "ABC"; use `strCmp` when the case is what you test. (Observed on a 10.0.46 dev VM: a test of upper-casing passed against code that never upper-cased.)
 - **Build the fixture, don't find it.** A demo item, vendor or asset brings its own settings (a depreciating asset posts adjustments of its own), and another environment may not have it.
 - **ATL arrange:** `AtlDataRootNode data = AtlDataRootNode::construct();` then `CustTable customer = data.cust().customers().default().record();`. Forgetting `.record()` is a type error. `default()` reuses demo data, `createDefault()` makes a new record, and transactions only have `createDefault()`. ATL doesn't cover your own tables.
